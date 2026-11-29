@@ -5,20 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pexulon AI — PDF editor, AI assistant and 90+ free tools</title>
 <meta name="description" content="A clean workspace for PDF editing, AI assistance, image tools, calculators, converters and developer utilities. Use tools directly in your browser.">
-<meta name="theme-color" content="#5b3df5">
+<meta name="theme-color" content="#f6f5ff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0b1f" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Pexulon AI — Ask AI. Edit PDFs. Done.">
+<meta property="og:description" content="Chat with any PDF, edit real PDF text, build documents with tables, and 90+ free tools. No sign-up.">
+<meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
 <meta name="application-name" content="Pexulon AI">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="CSS/app.css">
+<style>.boot{display:flex;flex-direction:column;align-items:center;gap:14px;padding:90px 0;color:#6a65a0;font:600 15px Inter,system-ui,sans-serif}.boot i{width:34px;height:34px;border-radius:50%;border:3px solid #e6e1ff;border-top-color:#5b3df5;animation:bs .8s linear infinite}@keyframes bs{to{transform:rotate(360deg)}}</style>
 </head>
 <body>
-<a class="skip-link" href="#app">Skip to tools</a>
+<a class="skip-link" href="#app">Skip to content</a>
 <header class="topbar" id="topbar"></header>
-<main id="app" aria-live="polite" tabindex="-1"><div class="wrap"><p style="padding:40px 0;color:var(--ink-3)">Preparing your workspace…</p></div></main>
+<main id="app" aria-live="polite" tabindex="-1"><div class="wrap"><div class="boot"><i></i>Preparing your workspace…</div></div></main>
 <footer id="footer"></footer>
-<noscript><div class="wrap"><p>Pexulon AI needs JavaScript to run its tools.</p></div></noscript>
+<noscript><div class="wrap"><h2>Pexulon AI needs JavaScript</h2><p>Please turn on JavaScript in your browser to use the PDF editor, AI chat and tools.</p></div></noscript>
 <script src="js/config.js"></script>
 <script src="js/logic.js"></script>
 <script src="js/qr.js"></script>
