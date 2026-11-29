@@ -482,3 +482,8 @@ textarea.ped-editor { background: transparent !important; border: 0 !important; 
 .searchbox .mag { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; font-size: 0; opacity: .65; color: var(--ink-2, #55607a); pointer-events: none; z-index: 1; }
 .searchbox input, .searchbox input[type=search] { padding: 0 16px 0 50px !important; line-height: normal; height: 54px; box-sizing: border-box; font-size: 16px; }
 .searchbox input::placeholder { text-overflow: ellipsis; }
+
+/* touch: untouched objects let the page scroll and pinch; only a selected object captures drags */
+.obj { touch-action: pan-x pan-y pinch-zoom; }
+.obj.sel, .obj .rh { touch-action: none; }
+textarea.ped-editor { min-height: 0 !important; }
