@@ -3,7 +3,7 @@ import { json, validateRequest, parseBody, modelList, geminiPayload } from '../_
 export async function onRequestPost({ request, env }) {
   let raw;
   try { raw = await request.text(); } catch { return json(400, { error: 'Invalid request data.' }); }
-  const invalid = validateRequest(request, env, raw, 700000);
+  const invalid = validateRequest(request, env, raw, 3000000);
   if (invalid) return invalid;
   let body;
   try { body = JSON.parse(raw || '{}'); } catch { return json(400, { error: 'Invalid request data.' }); }
