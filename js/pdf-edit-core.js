@@ -252,6 +252,7 @@
         for (const cand of order) { try { await env.ensureFont(cand, o.bold, o.italic); } catch (_) { continue; } if (lines.every(l => metrics.canEncode(l, cand, o.bold, o.italic))) { fam = cand; encodable = true; break; } }
       }
       const lh = o.lineH || o.size * 1.2, hs = o.hs || 1, wOf = s => { const x = metrics.width(s, fam, o.bold, o.italic, o.size); return (isNaN(x) ? s.length * o.size * 0.55 : x) * hs; };
+      if (o.tfill) { try { const col = C.hex(o.tfill, [1, 1, 1]), bw = (o.maxW || Math.max(...lines.map(wOf))) + 4, bh = (lines.length - 1) * lh + o.size * 1.25 + 2, fx = (o.x0 ?? o.x) - 2, fy = (o.base0 ?? (o.y + o.size)) - o.size * 0.95 - 1, bl = map(fx, fy + bh); page.drawRectangle({ x: bl[0], y: bl[1], width: bw, height: bh, color: PL.rgb(col[0], col[1], col[2]), rotate: PL.degrees(rot), borderWidth: 0 }); } catch (_) { } }
       if (!encodable) {
         if (!env.textImage) throw new Error('This text contains characters the standard PDF fonts cannot draw.');
         const img = await env.textImage(lines, { fam: o.fam, bold: o.bold, italic: o.italic, size: o.size, color: o.color, lineH: lh, align: o.align, width: Math.max(o.maxW || 0, ...lines.map(l => wOf(l))), hs }); report.imageText++;
