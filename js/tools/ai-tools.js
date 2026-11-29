@@ -109,7 +109,7 @@
 
   /* ── chat engine (used by the assistant and by "Ask a PDF") ── */
   const CHAT_SYS = 'You are Pexulon AI, a smart, friendly, accurate assistant. Reply in the same language the user writes in (Malayalam, English, Hindi, etc.); if they write Malayalam in English letters, reply in Malayalam script unless they ask otherwise. Give the answer first, then the explanation. Organise longer answers with Markdown: "## " headings in a logical order, **bold** key terms, numbered steps, bullet lists, tables for comparisons and fenced code blocks for code. For maths or engineering show the steps and the final result with units. FOLLOW LENGTH AND COUNT REQUESTS EXACTLY: if the user asks for N pages, N words, N points, N questions or "detailed", deliver that full amount (about 500 words per page) and never stop early or summarise instead; if the user does not ask for a length, be concise. If you are not sure, say so instead of guessing. Never invent facts, links or numbers.';
-  function chatView({ system, sugg, placeholder, getContext, intro }) {
+  function chatView({ system, sugg, placeholder, getContext, intro, getImages, lead, above, onTurn, noNew }) {
     const msgs = [], log = h('div', { class: 'chat-log' }), inp = ui.area({ rows: 2, placeholder: placeholder || 'Ask anything…  (Enter to send, Shift+Enter for a new line)' }), send = ui.btn('Send ➤', null, 'primary'); let busy = false;
     const scroll = b => b.scrollIntoView({ block: 'nearest' });
     const add = (role, t) => { const b = h('div', { class: 'msg ' + role }); if (role === 'user') b.append(t); log.append(b); scroll(b); return b; };
@@ -122,13 +122,14 @@
     const go = async (text) => {
       const t = (text || inp.value).trim(); if (!t || busy) return;
       busy = true; inp.value = ''; sugg && (sugg.style.display = 'none'); intro && (intro.style.display = 'none'); msgs.push({ role: 'user', content: t });
-      const ub = add('user', t), w = thinking(); send.disabled = true; send.textContent = 'Thinking…';
+      const imgs = getImages ? getImages() : []; if (imgs.length) msgs[msgs.length - 1].images = imgs.map(i => ({ mime: i.mime, data: i.data }));
+      const ub = add('user', t); if (imgs.length) ub.append(h('div', { class: 'msg-imgs' }, imgs.map(i => h('img', { src: i.url, alt: 'attached image' })))); const w = thinking(); send.disabled = true; send.textContent = 'Thinking…';
       try {
         let ctx = ''; if (getContext) { w.innerHTML = '<span class="dots"><i></i><i></i><i></i></span> <span class="hint">Searching the document…</span>'; ctx = await getContext(t); }
-        const hist = msgs.slice(-14).map(m => ({ role: m.role, content: m.content })); if (ctx) hist[hist.length - 1] = { role: 'user', content: ctx + '\n\nQUESTION: ' + t };
+        const hist = msgs.slice(-14).map((m, i, a) => ({ role: m.role, content: m.content, images: i === a.length - 1 ? m.images : undefined })); if (ctx) hist[hist.length - 1] = { role: 'user', content: ctx + '\n\nQUESTION: ' + t, images: hist[hist.length - 1].images };
         const live = liveRenderer(w);
-        const r = await TN.ai.stream({ system, messages: hist, maxTokens: 8192, temperature: 0.5, onChunk: (_c, full) => { live(full); scroll(w); } });
-        msgs.push({ role: 'assistant', content: r }); await sleep(180); w.classList.remove('streaming'); await reveal(w, r);
+        const r = await TN.ai.stream({ system: typeof system === 'function' ? system() : system, messages: hist, maxTokens: 8192, temperature: 0.5, onChunk: (_c, full) => { live(full); scroll(w); } });
+        msgs.push({ role: 'assistant', content: r }); onTurn && onTurn(msgs); await sleep(180); w.classList.remove('streaming'); await reveal(w, r);
       } catch (e) {
         msgs.pop(); w.classList.remove('streaming'); w.classList.add('error');
         const partial = w.textContent.replace(/Searching the document…/, ''); w.replaceChildren(...[h('div', {}, '⚠ ' + (e.message || e)), partial.trim() ? h('pre', { style: { whiteSpace: 'pre-wrap', marginTop: '8px' } }, partial) : null,
@@ -136,13 +137,64 @@
       } finally { busy = false; send.disabled = false; send.textContent = 'Send ➤'; inp.focus(); }
     };
     send.onclick = () => go(); inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
-    const el = h('div', { class: 'chat' }, log, h('div', { class: 'composer' }, inp, h('div', { class: 'btns' }, send, ui.btn('New chat', () => { msgs.length = 0; log.replaceChildren(); sugg && (sugg.style.display = ''); intro && (intro.style.display = ''); }))));
-    return { el, go };
+    const reset = () => { msgs.length = 0; log.replaceChildren(); sugg && (sugg.style.display = ''); intro && (intro.style.display = ''); };
+    inp.addEventListener('input', () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; });
+    const el = h('div', { class: 'chat' }, log, h('div', { class: 'composer' }, above || null, h('div', { class: 'crow' }, lead || null, inp, h('div', { class: 'btns' }, send, noNew ? null : ui.btn('New chat', reset)))));
+    const load = async list => { reset(); sugg && (sugg.style.display = 'none'); intro && (intro.style.display = 'none'); for (const m of list) { msgs.push({ role: m.role, content: m.content }); if (m.role === 'user') add('user', m.content); else { const b = add('assistant', ''); await paint(b, m.content); actions(b, m.content); } } };
+    return { el, go, reset, load, inp, msgs };
   }
-  TN.register({ id: 'ai-chat', cat: 'ai', ai: true, icon: '💬', name: 'AI Chat Assistant', isNew: true, desc: 'Ask questions, get full-length answers, explanations and drafts. Free, no sign-up.', tags: 'chat assistant ask question gpt gemini help homework', render(root) {
-    const sugg = h('div', { class: 'chips', style: { marginBottom: '10px' } }, ['Explain EMI in simple words', 'Write a 5 page essay on renewable energy', 'Explain Ohm\'s law with an example', 'Give me a study plan for 7 days'].map(s => h('button', { type: 'button', class: 'chip', onclick: () => c.go(s) }, s)));
-    const c = chatView({ system: CHAT_SYS, sugg }); root.append(ui.panel('', aiNote(), sugg, c.el));
-    const pre = TN.store.get('askq', ''); if (pre) { TN.store.set('askq', ''); setTimeout(() => c.go(pre), 0); }
+  /* shared "attached document" context (any length): whole text for normal PDFs, relevant parts or ordered notes for very long ones */
+  const OVERVIEW_RE = /summar|overview|outline|all (the )?topics|table of contents|structure|whole|entire|chapter[- ]?wise|list (all|the) (chapters|topics|sections)/i;
+  function docCtx() {
+    const d = { pages: null, idx: null, full: '', notesP: null, name: '' };
+    d.load = (pages, name) => { d.pages = pages; d.full = joinPages(pages); d.idx = buildIndex(pages); d.notesP = null; d.name = name; };
+    d.clear = () => { d.pages = null; d.idx = null; d.full = ''; d.notesP = null; d.name = ''; };
+    d.get = async q => {
+      if (!d.pages) return '';
+      if (d.full.length <= 300000) return 'DOCUMENT (' + d.name + '):\n' + d.full;
+      if (OVERVIEW_RE.test(q)) {
+        if (!d.notesP) d.notesP = (async () => { const parts = chunkText(d.full, PART), res = new Array(parts.length); let nx = 0; const wk = async () => { while (nx < parts.length) { const i = nx++; res[i] = await askRetry({ system: MAP_SYS, prompt: 'PART ' + (i + 1) + ' OF ' + parts.length + ' (' + pageSpan(parts[i]) + '):\n' + parts[i], maxTokens: 4000, temperature: 0.2 }); } }; await Promise.all([wk(), wk(), wk()]); return res.join('\n\n'); })();
+        let n = await d.notesP; if (n.length > 400000) n = n.slice(0, 400000); return 'ORDERED SECTION NOTES OF THE WHOLE ' + d.pages.length + '-PAGE DOCUMENT (' + d.name + '):\n' + n;
+      }
+      return 'MOST RELEVANT PARTS OF A ' + d.pages.length + '-PAGE DOCUMENT (' + d.name + '):\n' + retrieve(d.idx, q, 200000);
+    };
+    return d;
+  }
+  const toJpeg = async (file, max = 1280) => { const bm = await createImageBitmap(file), k = Math.min(1, max / Math.max(bm.width, bm.height)), c = h('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bm, 0, 0, c.width, c.height); const url = c.toDataURL('image/jpeg', 0.82); return { mime: 'image/jpeg', data: url.split(',')[1], url, name: file.name || 'image' }; };
+  const LENS = [['short', 'Short'], ['asked', 'As asked'], ['detailed', 'Detailed']];
+  TN.register({ id: 'ai-chat', cat: 'ai', ai: true, icon: '💬', name: 'AI Chat Assistant', isNew: true, desc: 'Ask questions, attach a PDF or a picture, get full-length answers, explanations and drafts. Free, no sign-up.', tags: 'chat assistant ask question gpt gemini help homework attach pdf image photo', render(root) {
+    const doc = docCtx(); let imgs = [], len = TN.store.get('chatlen', 'asked'), cid = null;
+    const attBar = h('div', { class: 'att-bar' }), fileIn = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, style: { display: 'none' }, onchange: ev => { const fs = [...ev.target.files]; ev.target.value = ''; attach(fs); } });
+    const drawAtt = () => { attBar.replaceChildren(...(doc.pages ? [h('span', { class: 'att' }, '📄 ' + doc.name + ' · ' + doc.pages.length + ' pages', h('button', { type: 'button', 'aria-label': 'Remove PDF', onclick: () => { doc.clear(); drawAtt(); drawSide(); } }, '×'))] : []), ...imgs.map((im, i) => h('span', { class: 'att img' }, h('img', { src: im.url, alt: '' }), h('button', { type: 'button', 'aria-label': 'Remove image', onclick: () => { imgs.splice(i, 1); drawAtt(); drawSide(); } }, '×')))); attBar.style.display = attBar.children.length ? '' : 'none'; };
+    async function attach(files) {
+      for (const f of files) {
+        try {
+          if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) { attBar.style.display = ''; attBar.replaceChildren(h('span', { class: 'att' }, 'Reading ' + f.name + '…')); const pages = await readPdf(f, (i, n) => { attBar.replaceChildren(h('span', { class: 'att' }, 'Reading page ' + i + ' of ' + n + '…')); }); if (!joinPages(pages).trim()) ui.toast('That PDF has no readable text (it may be scanned). Try a text PDF.'); else doc.load(pages, f.name); }
+          else if (/^image\//.test(f.type)) { if (imgs.length >= 4) { ui.toast('Up to 4 pictures per message'); continue; } imgs.push(await toJpeg(f)); }
+          else ui.toast('Attach a PDF or a picture');
+        } catch (e) { console.error(e); ui.toast('Could not read ' + f.name); }
+      }
+      drawAtt(); drawSide();
+    }
+    const clip = h('button', { type: 'button', class: 'clip', title: 'Attach a PDF or picture', 'aria-label': 'Attach a PDF or picture', onclick: () => fileIn.click(), html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/></svg>' });
+    const LEN_SYS = { short: '\n\nANSWER LENGTH (set by the user): keep every answer short: at most about 5 sentences or 6 bullets, unless the user explicitly asks for more.', detailed: '\n\nANSWER LENGTH (set by the user): give thorough, detailed, well-structured answers with examples, unless the user asks for something shorter.', asked: '' };
+    const sys = () => CHAT_SYS + (LEN_SYS[len] || '') + (doc.pages ? '\n\nThe user attached a document (pages marked [[Page n]]). When the question is about it, answer from its text, organised in the document\'s own order, and cite pages like (p. 12). If the document does not contain the answer, say so; for general questions you may answer normally.' : '') + (imgs.length ? '\n\nThe user attached picture(s); look at them carefully and describe or use what is really visible; do not invent unreadable details.' : '');
+    const quick = ['Explain EMI in simple words', 'Write a 5 page essay on renewable energy', 'Explain Ohm\'s law with an example', 'Give me a 7-day study plan', 'Translate this into Malayalam'];
+    const intro = h('div', { class: 'chat-intro' }, h('h2', {}, 'How can I help today?'), h('p', {}, 'Ask anything, or attach a PDF or a picture with the paperclip. Answers follow the length you pick.'),
+      h('div', { class: 'chips' }, quick.map(q => h('button', { type: 'button', class: 'chip', onclick: () => c.go(q) }, q))));
+    const saveChat = ms => { if (!ms.length) return; const list = TN.store.get('chats', []); if (!cid) cid = 'c' + Date.now(); const rec = { id: cid, t: String(ms[0].content).slice(0, 48), m: ms.map(m => ({ role: m.role, content: String(m.content).slice(0, 20000) })) }; const i = list.findIndex(x => x.id === cid); if (i >= 0) list[i] = rec; else list.unshift(rec); TN.store.set('chats', list.slice(0, 10)); drawSide(); };
+    const c = chatView({ system: sys, intro, getContext: q => doc.get(q), getImages: () => { const x = imgs; imgs = []; drawAtt(); return x; }, lead: clip, above: attBar, onTurn: saveChat, noNew: true, placeholder: 'Ask anything…  (Enter to send, Shift+Enter for a new line)' });
+    const side = h('aside', { class: 'chat-side' });
+    function drawSide() {
+      const chats = TN.store.get('chats', []);
+      side.replaceChildren(h('button', { type: 'button', class: 'newchat', onclick: () => { cid = null; c.reset(); } }, '+ New chat'),
+        h('div', { class: 'cs-h' }, 'Answer length'), h('div', { class: 'lens' }, LENS.map(([k, n]) => h('button', { type: 'button', class: 'len' + (len === k ? ' on' : ''), onclick: () => { len = k; TN.store.set('chatlen', k); drawSide(); } }, n))),
+        h('div', { class: 'cs-h' }, 'Attach'), h('button', { type: 'button', class: 'cs-attach', onclick: () => fileIn.click() }, '📎 PDF or picture'), h('div', { class: 'cs-note' }, 'A PDF of any length is read fully. Pictures are looked at by the AI.'),
+        chats.length ? h('div', { class: 'cs-h' }, 'Recent') : null, ...chats.map(x => h('button', { type: 'button', class: 'recent' + (x.id === cid ? ' on' : ''), onclick: () => { cid = x.id; c.load(x.m); } }, x.t || 'Chat')));
+    }
+    drawAtt(); drawSide();
+    root.append(h('div', { class: 'chatpage' }, side, h('div', { class: 'chat-main' }, aiNote(), intro, c.el)), fileIn);
+    const pf = TN.pendingFiles; TN.pendingFiles = null; const pre = TN.store.get('askq', ''); if (pre) { TN.store.set('askq', ''); setTimeout(async () => { if (pf && pf.length) await attach(pf); c.go(pre); }, 0); } else if (pf && pf.length) attach(pf);
   } });
   simple({ id: 'ai-summarize', icon: '🧾', name: 'AI Summarizer (text or PDF)', desc: 'Short summary, key points or action items from any text or PDF.', tags: 'summary summarise tldr pdf article notes', file: true, inLabel: 'Text or document', ph: 'Paste an article, email, notes…', go: 'Summarize',
     options: [{ key: 'mode', label: 'Output', values: [['bullets', 'Key points'], ['short', 'Short paragraph'], ['actions', 'Action items'], ['eli', 'Explain simply']] }, { key: 'len', label: 'Length', values: [['short', 'Short'], ['medium', 'Medium'], ['long', 'Detailed']] }],

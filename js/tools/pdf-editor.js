@@ -6,7 +6,7 @@
     const TOOLS = [
     ['edit', '✏️', 'Edit text'], ['text', '🅣', 'Add text'], ['whiteout', '⬜', 'Whiteout'], ['redact', '⬛', 'Redact'], ['highlight', '🖍️', 'Highlight'],
     ['underline', 'U̲', 'Underline'], ['strike', 'S̶', 'Strike'], ['draw', '✍️', 'Draw'], ['rect', '▭', 'Box'], ['ellipse', '◯', 'Circle'],
-    ['line', '╱', 'Line'], ['arrow', '➜', 'Arrow'], ['image', '🖼️', 'Image'], ['sign', '🖊️', 'Sign'], ['link', '🔗', 'Link'], ['select', '👆', 'Select']];
+    ['table', '▦', 'Table'], ['line', '╱', 'Line'], ['arrow', '➜', 'Arrow'], ['image', '🖼️', 'Image'], ['sign', '🖊️', 'Sign'], ['link', '🔗', 'Link'], ['select', '👆', 'Select']];
   const DRAG = new Set(['whiteout', 'redact', 'highlight', 'underline', 'strike', 'draw', 'rect', 'ellipse', 'line', 'arrow', 'link']);
   const TEXTY = o => o && (o.type === 'edit' || o.type === 'text');
   const CSS_BASE = 0.84; // baseline position inside a line-height:1 box
@@ -19,7 +19,7 @@
       const uid = () => 'o' + (S.nid++);
       const E = id => S.ents.get(id);
       const live = () => S.order.map(E);
-      let pageEls = new Map(), io = null, renderQ = Promise.resolve(), editing = null, alive = true;
+      let pageEls = new Map(), io = null, renderQ = Promise.resolve(), editing = null, cellEd = null, alive = true;
       const fontBytes = new Map(), fontLoading = new Map();
       /* fonts: load the bundled TTF (for exact widths + PDF embedding) and register it for the on-screen preview */
       function ensureFont(fam, b, i) {
@@ -46,19 +46,27 @@
       const zoomLbl = h('span', { class: 'lbl', style: { minWidth: '44px', textAlign: 'center' } }, '100%');
       const dl = h('button', { class: 'btn primary ped-dl', type: 'button', onclick: () => exportPdf() }, '⬇ Download PDF'), fab = h('button', { class: 'ped-fab', type: 'button', hidden: true, onclick: () => exportPdf() }, h('span', {}, '⬇'), 'Download PDF');
       root.firstChild.append(fab);
-      bar.append(dl, tb('📂', 'Open', () => fileIn.click()), tb('📑', 'Pages', () => { side.classList.toggle('on'); }), h('span', { class: 'sep' }),
+      bar.append(dl, tb('📂', 'Open', () => fileIn.click()), tb('📑', 'Pages', () => { side.classList.toggle('on'); }), tb('➕', 'Add page', () => { if (!S.pdf) { ui.toast('Open a PDF or start a blank page first'); return; } addBlank(); const id = S.order[Math.min(S.cur + 1, S.order.length - 1)], pe = pageEls.get(id); if (pe) pe.page.scrollIntoView({ block: 'start' }); }), h('span', { class: 'sep' }),
         ...TOOLS.map(([id, ic, lb]) => (toolBtns[id] = tb(ic, lb, () => setTool(id), { 'aria-pressed': String(id === S.tool) }))), h('span', { class: 'sep' }),
         undoBtn, redoBtn, tb('🔍', 'Find', () => findDialog()), h('span', { class: 'sep' }), tb('➖', 'Zoom out', () => zoom(1 / 1.2)), zoomLbl, tb('➕', 'Zoom in', () => zoom(1.2)));
 
       function showEmpty() {
+        const card = (ic, t, d, fn) => h('button', { type: 'button', class: 'ped-start', onclick: fn }, h('span', { class: 'ps-i' }, ic), h('b', {}, t), h('span', {}, d));
         scroll.replaceChildren(h('div', { class: 'ped-empty' },
-          h('h2', { style: { marginTop: 0 } }, 'Edit text inside any PDF'),
-          h('p', {}, 'Open a PDF, tap the text you want to change, type, and download. Your file never leaves this device.'),
-          ui.drop({ accept: 'application/pdf,.pdf', label: 'Choose a PDF to edit', sub: 'or drag and drop it here', onFiles: ([f]) => f && openFile(f) }),
-          h('ul', { class: 'muted', style: { lineHeight: 1.7 } }, h('li', {}, 'Tap any text → rewrite it. The old text is really removed from the file, not just hidden.'), h('li', {}, 'Add text, images, signature, links; whiteout, redact, highlight, draw.'), h('li', {}, 'Reorder, rotate, delete and add pages from the 📑 Pages panel.'), h('li', {}, 'Find & replace across the whole document.'))));
+          h('h2', { style: { marginTop: 0 } }, 'PDF Editor'),
+          h('p', {}, 'Edit the real text of a PDF, or write a new document from scratch. Your file never leaves this device.'),
+          h('div', { class: 'ped-starts' },
+            card('📂', 'Upload a PDF', 'Tap any text to change it, move pictures, redact, sign…', () => fileIn.click()),
+            card('📝', 'Start blank', 'A clean A4 page. Type, add tables, pictures and pages.', () => openBlank())),
+          ui.drop({ accept: 'application/pdf,.pdf', label: 'Or drop a PDF here', sub: 'It opens straight away', onFiles: ([f]) => f && openFile(f) }),
+          h('ul', { class: 'muted', style: { lineHeight: 1.7 } }, h('li', {}, 'Text flows onto a new page by itself, and you can add pages with ➕ Add page.'), h('li', {}, 'Tables with any rows and columns, images, signature, links, highlight, redact, draw.'), h('li', {}, 'Reorder, rotate, delete pages from the 📑 Pages panel. Find & replace across the whole file.'))));
       }
 
       /* ───────── loading ───────── */
+      async function openBlank() {
+        try { const PL = await TN.libs.pdfLib(), d = await PL.PDFDocument.create(); d.addPage([595.28, 841.89]); const bytes = new Uint8Array(await d.save()); await openFile({ name: 'document.pdf', type: 'application/pdf', blank: true, arrayBuffer: async () => bytes.buffer }); S.tool = 'text'; setTool('text'); status.textContent = 'Blank page ready. Tap the page and type. Text moves to a new page by itself.'; }
+        catch (err) { console.error(err); ui.toast('Could not start a blank page'); }
+      }
       async function openFile(f) {
         if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { ui.toast('Please choose a PDF file'); return; }
         status.textContent = 'Opening…';
@@ -146,6 +154,7 @@
 
       /* ───────── objects ───────── */
       function relayout(o, e) {
+        if (o.type === 'table') { o.h = tableLayout(o, e).h; return; }
         if (!TEXTY(o)) return; const ww = o.maxW || Math.max(40, e.w - o.x0 - 6);
         o.lines = Core.layoutText(o.text, { fam: o.fam, bold: o.bold, italic: o.italic, size: o.size, hs: o.hs || 1, maxW: ww }, S.metrics);
         const wOf = s => { const x = S.metrics.width(s, o.fam, o.bold, o.italic, o.size); return (isNaN(x) ? s.length * o.size * 0.55 : x) * (o.hs || 1); };
@@ -219,12 +228,12 @@
       async function reflowRun() {
         // 0. forget everything the flow made earlier
         const gone = S.order.filter(id => E(id) && E(id).auto); if (gone.length) { S.order = S.order.filter(id => !gone.includes(id)); }
-        for (const e of live()) { if (!e) continue; e.objs = e.objs.filter(x => !(x.flowed || x.followImg || (x.type === 'edit' && x.followOf && x.text === x.orig))); e.objs.forEach(x => { if (x.type === 'edit') delete x.flowK; }); }
+        for (const e of live()) { if (!e) continue; e.objs = e.objs.filter(x => !(x.flowed || x.followImg || (x.type === 'edit' && x.followOf && x.text === x.orig))); e.objs.forEach(x => { if (x.type === 'edit' || x.type === 'text') delete x.flowK; }); }
         const lhOf = x => x.lineH || x.size * 1.2; let carry = [], carryStyle = null, structural = gone.length > 0, lastLimit = null, lastTop = null, lastPi = -1, toast = false;
-        S.order.forEach((id, i) => { const e = E(id); if (e && !e.deleted && e.objs.some(x => x.type === 'edit' && x.origBottom != null)) lastPi = i; });
+        S.order.forEach((id, i) => { const e = E(id); if (e && !e.deleted && e.objs.some(x => (x.type === 'edit' && x.origBottom != null) || (x.type === 'text' && x.lines))) lastPi = i; });
         for (let pi = 0; pi < S.order.length; pi++) {
           const e = E(S.order[pi]); if (!e || e.deleted) continue; const users0 = e.objs.filter(x => x.type === 'edit' && x.origBottom != null);
-          if (!users0.length && !carry.length) continue; if (pi > lastPi && !carry.length) break;
+          const texts = e.objs.filter(x => x.type === 'text' && !x.flowed && x.lines && x.lines.length && x.text && x.text.trim()); if (!users0.length && !texts.length && !carry.length) continue; if (pi > lastPi && !carry.length) break;
           if (e.src != null) await loadText(e); if (!e.text) e.text = { lines: [], blocks: [], cls: {} };
           const H = e.h, body = e.text.blocks.filter(b => b.top > H * 0.07 && b.bottom < H * 0.93);
           const topM = body.length ? Math.min(...body.map(b => b.top)) : (lastTop ?? 56), limit = Math.max(H - Math.max(topM, 40), ...body.map(b => b.bottom), ...users0.map(u => u.origBottom)); lastLimit = limit; lastTop = topM;
@@ -241,7 +250,7 @@
           e.objs.push(...added);
           for (const im of e.imgs || []) { if (e.objs.some(o => o.type === 'hideimg' && o.idx === im.k && !o.followImg)) continue; let sh = 0; for (const j of srcs) if (g.get(j) && hits(im.y, im.x, im.x + im.w, j)) sh += g.get(j); if (!sh) continue; const aid = await imgAsset(e, im), io = { id: uid(), type: 'image', asset: aid, x: im.x, y: im.y + sh, w: im.w, h: im.h, followImg: true, hk: im.k }; e.objs.push({ id: uid(), type: 'hideimg', idx: im.k, rect: { x: im.x, y: im.y, w: im.w, h: im.h }, followImg: true }, io); added.push(io); }
           // c. whatever no longer fits at the bottom of the page continues on the next page
-          const gy = x => x.type === 'image' ? x.y : x.base0 - x.size * 0.95, gh = x => x.type === 'image' ? x.h : (x.lines.length - 1) * lhOf(x) + x.size * 1.25, items = [...users, ...added, ...placed].filter(x => x.type === 'image' || (x.lines && x.lines.length)).sort((p, q) => gy(p) - gy(q)); let spill = false, lastB = null;
+          const gy = x => x.type === 'image' ? x.y : x.base0 - x.size * 0.95, gh = x => x.type === 'image' ? x.h : (x.lines.length - 1) * lhOf(x) + x.size * 1.25, items = [...users, ...added, ...placed, ...texts].filter(x => x.type === 'image' || (x.lines && x.lines.length)).sort((p, q) => gy(p) - gy(q)); let spill = false, lastB = null;
           for (const x of items) {
             if (x.type === 'image') { if (spill || gy(x) + gh(x) > limit + 2) { spill = true; carry.push({ kind: 'image', aid: x.asset, w: x.w, h: x.h, x: x.x, gap: lastB == null ? 0 : gy(x) - lastB }); e.objs = e.objs.filter(q => q !== x); } else lastB = gy(x) + gh(x); continue; }
             const lh = lhOf(x), n = x.lines.length; let k = n;
@@ -306,6 +315,51 @@
         if (tempCanvas) { tempCanvas.width = 1; tempCanvas.height = 1; }
         return result;
       }
+      /* ───────── tables ───────── */
+      const TPAD = 4;
+      function tableLayout(o, e) {
+        const sum = o.cw.reduce((a, b) => a + b, 0), colW = o.cw.map(v => o.w * v / sum), lineH = o.size * 1.2, rowHs = [], cells = [];
+        for (let r = 0; r < o.rows; r++) { let hh = o.rowH; cells[r] = []; for (let c = 0; c < o.cols; c++) { const bold = o.bold || (o.head && r === 0), t = (o.cells[r] && o.cells[r][c]) || '';
+          const lines = t ? Core.layoutText(t, { fam: o.fam, bold, italic: false, size: o.size, hs: 1, maxW: Math.max(10, colW[c] - 2 * TPAD) }, S.metrics) : ['']; cells[r][c] = { lines, bold }; hh = Math.max(hh, lines.length * lineH + 2 * TPAD); } rowHs.push(hh); }
+        return { colW, rowHs, cells, lineH, h: rowHs.reduce((a, b) => a + b, 0) };
+      }
+      function newTable(e, x, y) {
+        const st = S.sty, rows = st.tr || 3, cols = st.tc || 3, w = Math.min(e.w - 2 * 36, Math.max(cols * 80, 200)), o = { id: uid(), type: 'table', x: Math.max(8, Math.min(x, e.w - w - 8)), y, w, h: 0, rows, cols, cw: Array(cols).fill(1), rowH: 26, cells: Array.from({ length: rows }, () => Array(cols).fill('')), fam: st.fam, size: Math.min(st.size, 14), bold: false, color: st.color, stroke: '#333333', sw: 1, head: true, headFill: '#e9e6ff', cur: [0, 0] };
+        relayout(o, e); return o;
+      }
+      function tableCellAt(o, x, y) { const L = tableLayout(o, e0(o)), lx = x - o.x, ly = y - o.y; let c = 0, acc = 0; for (; c < o.cols - 1; c++) { acc += L.colW[c]; if (lx < acc) break; } let r = 0; acc = 0; for (; r < o.rows - 1; r++) { acc += L.rowHs[r]; if (ly < acc) break; } return [r, c]; }
+      function e0(o) { const f = find(o.id); return f ? f.e : null; }
+      function tableOp(o, op) {
+        const [r, c] = o.cur || [0, 0]; pushUndo();
+        if (op === 'row+') { o.cells.splice(r + 1, 0, Array(o.cols).fill('')); o.rows++; }
+        else if (op === 'row-') { if (o.rows < 2) { S.undo.pop(); syncBtns(); ui.toast('A table needs at least one row'); return; } o.cells.splice(r, 1); o.rows--; o.cur = [Math.min(r, o.rows - 1), c]; }
+        else if (op === 'col+') { o.cells.forEach(row => row.splice(c + 1, 0, '')); o.cw.splice(c + 1, 0, o.cw[c]); o.cols++; o.w += o.w / o.cols; }
+        else if (op === 'col-') { if (o.cols < 2) { S.undo.pop(); syncBtns(); ui.toast('A table needs at least one column'); return; } o.cells.forEach(row => row.splice(c, 1)); o.cw.splice(c, 1); o.cols--; o.cur = [r, Math.min(c, o.cols - 1)]; }
+        const f = find(o.id); if (f) { relayout(o, f.e); refreshLayer(f.e.id); } renderOpts();
+      }
+      function openCell(e, o, r, c) {
+        closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; o.cur = [r, c]; const L = tableLayout(o, e), z = S.z; let top = o.y, left = o.x; for (let i = 0; i < r; i++) top += L.rowHs[i]; for (let j = 0; j < c; j++) left += L.colW[j];
+        const st = Core.resolveStyle(o.fam, L.cells[r][c].bold, false), ta = h('textarea', { class: 'ped-editor ped-cell', rows: 1, dir: 'auto', style: { left: left * z + 'px', top: top * z + 'px', width: L.colW[c] * z + 'px', height: L.rowHs[r] * z + 'px', padding: TPAD * z + 'px', boxSizing: 'border-box', fontFamily: Core.CSSFONT[o.fam] + FALLBACK_STACK, fontSize: o.size * z + 'px', lineHeight: L.lineH * z + 'px', fontWeight: st.includes('b') ? 700 : 400, background: (o.head && r === 0) ? o.headFill : '#fff', color: o.color } });
+        ta.value = (o.cells[r] && o.cells[r][c]) || ''; let pushed = false;
+        const sync = () => { if (!pushed) { pushUndo(); pushed = true; } o.cells[r][c] = ta.value; relayout(o, e); refreshLayer(e.id); const L2 = tableLayout(o, e); let t2 = o.y; for (let i = 0; i < r; i++) t2 += L2.rowHs[i]; ta.style.top = t2 * z + 'px'; ta.style.height = L2.rowHs[r] * z + 'px'; reflowAll(); };
+        ta.addEventListener('input', sync);
+        ta.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeCell(); } else if (ev.key === 'Tab') { ev.preventDefault(); const n = r * o.cols + c + (ev.shiftKey ? -1 : 1), tot = o.rows * o.cols; if (n >= 0 && n < tot) { const nr = Math.floor(n / o.cols), nc = n % o.cols; closeCell(); openCell(e, o, nr, nc); } else closeCell(); } });
+        ta.addEventListener('blur', () => setTimeout(() => { if (cellEd && cellEd.ta === ta && document.activeElement !== ta) closeCell(); }, 160));
+        pe.layer.append(ta); cellEd = { e, o, ta }; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); status.textContent = 'Typing in a cell. Tab moves to the next cell, tap outside to finish.';
+      }
+      function closeCell() { if (!cellEd) return; const { e, ta } = cellEd; cellEd = null; ta.remove(); refreshLayer(e.id); renderOpts(); }
+      function expandTables(objs) {
+        const out = [], txt = []; const e = null;
+        for (const o of objs) {
+          if (o.type !== 'table') { out.push(o); continue; }
+          const L = tableLayout(o, { w: 1e5, h: 1e5 }); let y = o.y;
+          for (let r = 0; r < o.rows; r++) { let x = o.x; for (let c = 0; c < o.cols; c++) {
+            out.push({ id: o.id + 'r' + r + 'c' + c, type: 'rect', x, y, w: L.colW[c], h: L.rowHs[r], stroke: o.stroke, sw: o.sw, fill: (o.head && r === 0) ? o.headFill : '' });
+            const t = (o.cells[r] && o.cells[r][c]) || ''; if (t) { const to = { id: o.id + 't' + r + c, type: 'text', fam: o.fam, size: o.size, bold: L.cells[r][c].bold, italic: false, underline: false, color: o.color, align: 'left', text: t, hs: 1, lineH: L.lineH, x0: x + TPAD, base0: y + TPAD + o.size * 0.95, maxW: Math.max(10, L.colW[c] - 2 * TPAD) }; relayout(to, { w: 1e5, h: 1e5 }); txt.push(to); }
+            x += L.colW[c]; } y += L.rowHs[r]; }
+        }
+        return out.concat(txt);
+      }
       function bbox(o) {
         if (o.type === 'line' || o.type === 'arrow') { const x = Math.min(o.x1, o.x2), y = Math.min(o.y1, o.y2); return { x: x - 6, y: y - 6, w: Math.abs(o.x2 - o.x1) + 12, h: Math.abs(o.y2 - o.y1) + 12 }; }
         if (o.type === 'draw') { const xs = o.pts.map(p => p[0]), ys = o.pts.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys); return { x: x - 6, y: y - 6, w: Math.max(...xs) - x + 12, h: Math.max(...ys) - y + 12 }; }
@@ -335,6 +389,8 @@
             el.append(svg(inner, '0 0 ' + b.w + ' ' + b.h)); break; }
           case 'draw': el.append(svg('<polyline fill="none" stroke="' + (o.stroke || '#1d4ed8') + '" stroke-width="' + (o.sw ?? 2) + '" stroke-linecap="round" stroke-linejoin="round" points="' + o.pts.map(p => (p[0] - b.x) + ',' + (p[1] - b.y)).join(' ') + '"/>', '0 0 ' + b.w + ' ' + b.h)); break;
           case 'image': case 'sign': { const a = S.assets[o.asset]; if (a) el.append(h('img', { src: a.url, draggable: 'false', style: { width: '100%', height: '100%', display: 'block', opacity: o.opacity ?? 1, pointerEvents: 'none' } })); break; }
+          case 'table': { const L = tableLayout(o, e); let y = 0; for (let r = 0; r < o.rows; r++) { let x = 0; for (let c = 0; c < o.cols; c++) { const t = (o.cells[r] && o.cells[r][c]) || '', cb = L.cells[r][c].bold;
+              el.append(h('div', { class: 'tcell', 'data-r': r, 'data-c': c, style: { position: 'absolute', left: x * z + 'px', top: y * z + 'px', width: L.colW[c] * z + 'px', height: L.rowHs[r] * z + 'px', boxSizing: 'border-box', border: Math.max(0.6, o.sw * z) + 'px solid ' + o.stroke, background: (o.head && r === 0) ? o.headFill : 'transparent', padding: TPAD * z + 'px', overflow: 'hidden', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: Core.CSSFONT[o.fam] + FALLBACK_STACK, fontSize: o.size * z + 'px', lineHeight: L.lineH * z + 'px', fontWeight: cb ? 700 : 400, color: o.color, pointerEvents: 'none' } }, t)); x += L.colW[c]; } y += L.rowHs[r]; } break; }
           case 'link': el.style.border = '1.5px dashed #2b7cff'; el.style.background = 'rgba(43,124,255,.12)'; break;
         }
         if (!['line', 'arrow', 'draw', 'underline', 'strike'].includes(o.type)) el.append(h('div', { class: 'rh', 'data-rh': '1' }));
@@ -343,14 +399,14 @@
         return el;
       }
       function refreshLayer(id) {
-        const e = E(id), pe = pageEls.get(id); if (!pe) return; const z = S.z, keepTa = editing && editing.e.id === id ? editing.ta : null; pe.layer.replaceChildren();
+        const e = E(id), pe = pageEls.get(id); if (!pe) return; const z = S.z, keepTa = editing && editing.e.id === id ? editing.ta : cellEd && cellEd.e.id === id ? cellEd.ta : null; const hadF = keepTa && document.activeElement === keepTa, ss = hadF ? keepTa.selectionStart : 0, se = hadF ? keepTa.selectionEnd : 0; pe.layer.replaceChildren();
         if ((S.tool === 'edit' || S.showAll) && e.text) blocksOf(e).forEach((b, bi) => { if (covered(e, b)) return; pe.layer.append(h('div', { class: 'tb-box' + (S.showAll ? ' all' : ''), 'data-bi': bi, style: { left: (b.x0 - 2) * z + 'px', top: (b.top - 1) * z + 'px', width: (b.x1 - b.x0 + 4) * z + 'px', height: (b.bottom - b.top + 2) * z + 'px' } })); });
         if ((S.tool === 'edit' || S.tool === 'select') && e.imgs) e.imgs.forEach(im => { if (e.objs.some(o => o.type === 'hideimg' && o.idx === im.k)) return; pe.layer.append(h('div', { class: 'tb-box imgbox', 'data-ii': im.k, title: 'Picture: tap to move, resize, replace or delete', style: { left: im.x * z + 'px', top: im.y * z + 'px', width: im.w * z + 'px', height: im.h * z + 'px' } })); });
         e.objs.forEach(o => { if (o.type !== 'hideimg') return; const r = o.rect || (e.imgs || []).find(v => v.k === o.idx); if (!r) return; const pc = patchCanvas(e, { items: [1], ox0: r.x, ox1: r.x + r.w, origTop: r.y, origBottom: r.y + r.h, x: r.x, y: r.y, w: r.w, h: r.h, origBottom0: 1 }); if (pc) { pc.style.cssText = 'position:absolute;pointer-events:none;left:' + (r.x - 1) * z + 'px;top:' + (r.y - 1) * z + 'px;width:' + (r.w + 2) * z + 'px;height:' + (r.h + 2) * z + 'px'; pe.layer.append(pc); } });
         // every cover patch (old text) sits underneath ALL objects, so a patch never hides text that was moved or pushed into its place
         e.objs.forEach(o => { if (o.type !== 'edit') return; const po = patchRect(o), pc = patchCanvas(e, o), st = 'position:absolute;pointer-events:none;left:' + (po.x - 1) * z + 'px;top:' + (po.y - 1) * z + 'px;width:' + (po.w + 2) * z + 'px;height:' + (po.h + 2) * z + 'px'; if (pc) { pc.style.cssText = st; pe.layer.append(pc); } else if (o.bg) pe.layer.append(h('div', { style: { cssText: st, background: o.bg } })); });
-        e.objs.forEach(o => { if (o.type !== 'hideimg') pe.layer.append(objEl(o, e)); });
-        if (keepTa) pe.layer.append(keepTa);
+        e.objs.forEach(o => { if (o.type !== 'hideimg') { const oe = objEl(o, e); if (editing && editing.o === o) oe.querySelectorAll('.ln').forEach(n => n.style.opacity = 0); pe.layer.append(oe); } });
+        if (keepTa) { pe.layer.append(keepTa); if (hadF) { keepTa.focus(); try { keepTa.setSelectionRange(ss, se); } catch (_) { } } }
       }
       const refreshAll = () => live().forEach(e => refreshLayer(e.id));
       function find(oid) { for (const e of live()) { const o = e.objs.find(x => x.id === oid); if (o) return { e, o }; } return null; }
@@ -405,6 +461,10 @@
         } else if (['rect', 'ellipse', 'line', 'arrow', 'draw', 'underline', 'strike'].includes(t)) {
           kids.push(lbl('Colour'), colorIn(o ? (o.stroke || o.color) : st.stroke, v => setStyle('stroke', v), 'Colour'), lbl('Width'), numIn(o ? (o.sw ?? 2) : st.sw, v => setStyle('sw', v), 0.5, 30, 0.5));
           if (t === 'rect' || t === 'ellipse') kids.push(lbl('Fill'), h('select', { onchange: ev => setStyle('fill', ev.target.value) }, [['', 'None'], ['#ffffff', 'White'], ['#fff3a3', 'Yellow'], ['#c8f7c5', 'Green'], ['#ffd1dc', 'Pink'], ['#cfe3ff', 'Blue'], ['#000000', 'Black']].map(([v, n]) => h('option', { value: v, selected: (o ? o.fill || '' : st.fill) === v }, n))));
+        } else if (t === 'table') {
+          const tb2 = o && o.type === 'table' ? o : null, ch = fn => (v, live) => { if (live !== true) pushUndo(); fn(tb2, v); const f = find(tb2.id); relayout(tb2, f.e); refreshLayer(f.e.id); if (live !== true) renderOpts(); };
+          if (!tb2) kids.push(lbl('Rows'), numIn(st.tr || 3, v => { st.tr = Math.round(v); }, 1, 40, 1), lbl('Columns'), numIn(st.tc || 3, v => { st.tc = Math.round(v); }, 1, 12, 1), h('span', { class: 'muted' }, 'Then tap the page where the table should go.'));
+          else kids.push(ui.btn('+ Row', () => tableOp(tb2, 'row+'), 'sm'), ui.btn('− Row', () => tableOp(tb2, 'row-'), 'sm'), ui.btn('+ Column', () => tableOp(tb2, 'col+'), 'sm'), ui.btn('− Column', () => tableOp(tb2, 'col-'), 'sm'), lbl('Size'), numIn(tb2.size, ch((q, v) => { q.size = v; }), 5, 40, 0.5), tgl('H', tb2.head, ch((q) => { q.head = !q.head; }), 'Header row'), lbl('Lines'), colorIn(tb2.stroke, ch((q, v) => { q.stroke = v; }), 'Border colour'), numIn(tb2.sw, ch((q, v) => { q.sw = v; }), 0.25, 6, 0.25), lbl('Header'), colorIn(tb2.headFill, ch((q, v) => { q.headFill = v; }), 'Header colour'), lbl('Text'), colorIn(tb2.color, ch((q, v) => { q.color = v; }), 'Text colour'), h('span', { class: 'muted' }, 'Tap a cell to type. Row/column buttons act next to the last cell you tapped.'));
         } else if (t === 'highlight') kids.push(lbl('Colour'), ...['#ffeb3b', '#8bf28b', '#ff9ecb', '#7fd1ff', '#ffb347'].map(c => h('button', { class: 'tbtn', type: 'button', style: { minWidth: '34px', height: '34px', background: c, borderColor: (o ? o.color : st.hl) === c ? 'var(--accent)' : 'var(--line)' }, onclick: () => setStyle('hl', c), 'aria-label': 'Highlight colour' })));
         else if (t === 'whiteout') kids.push(lbl('Colour'), colorIn(o ? o.color : st.wo, v => setStyle('wo', v), 'Cover colour'), h('span', { class: 'muted' }, 'Tip: tap 🎨 not needed — pick the page colour if it is not white.'));
         else if (t === 'redact') kids.push(h('span', { class: 'muted' }, 'Redaction removes the text underneath for real (not just hidden). Check the result.'));
@@ -438,6 +498,7 @@
         if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { onTap(ev, () => liftImage(e, +isBox.dataset.ii)); return; }
         if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); o.unreadable = /[\uE000-\uF8FF\uFFFD]/.test(o.text); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'text') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
+        if (S.tool === 'table') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newTable(e, x, y); e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; setTool('select'); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); status.textContent = 'Table added. Tap a cell to type, drag to move, pull the corner to resize.'; }); return; }
         if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } return; }
         if (DRAG.has(S.tool)) { ev.preventDefault(); startDraw(ev, e, layer); return; }
         if (S.tool === 'image' || S.tool === 'sign') { if (S.pending) { ev.preventDefault(); const [x, y] = pt(ev, layer), p = S.pending; S.pending = null; pushUndo(); const w = p.w, hh = p.h; const o = { id: uid(), type: p.type, asset: p.asset, x: Math.max(0, x - w / 2), y: Math.max(0, y - hh / 2), w, h: hh }; e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; syncBtns(); refreshLayer(e.id); renderOpts(); status.textContent = 'Placed. Drag to move, pull the corner to resize.'; } }
@@ -456,12 +517,13 @@
         ev.preventDefault(); ev.stopPropagation(); const f = find(el.dataset.oid); if (!f) return; const o = f.o; own(o, e); const wasSel = S.sel && S.sel.oid === o.id; S.sel = { oid: o.id }; renderOpts();
         layer.querySelectorAll('.obj.sel').forEach(x => x.classList.remove('sel')); el.classList.add('sel');
         if (ev.pointerType === 'touch' && !wasSel && !ev.target.dataset.rh) { // first touch only selects; it never drags, so pinch / scroll over text cannot move it
-          onTap(ev, () => { if (TEXTY(o) && (S.tool === 'edit' || S.tool === 'text')) openEditor(e, o); }); return; }
+          const [tx0, ty0] = pt(ev, layer); onTap(ev, () => { if (TEXTY(o) && (S.tool === 'edit' || S.tool === 'text')) openEditor(e, o); }); if (o.type === 'table') onTap(ev, () => { const [r, c] = tableCellAt(o, tx0, ty0); o.cur = [r, c]; renderOpts(); }); return; }
         const resize = !!ev.target.dataset.rh, [sx, sy] = pt(ev, layer), orig = JSON.parse(JSON.stringify(o)); let moved = false, undone = false, lastSnap = '';
         const mv = m => {
           if (ptrs.size > 1) { if (moved) { Object.assign(o, orig); relayout(o, e); } up(); return; }
           const [px, py] = pt(m, layer), dx = px - sx, dy = py - sy; if (!moved && Math.hypot(dx, dy) * S.z < 4) return; moved = true; if (!undone) { undone = true; const keep = JSON.stringify(o); Object.assign(o, orig); pushUndo(); o.fresh = false; Object.assign(o, JSON.parse(keep)); }
-          if (resize) { if (TEXTY(o)) { o.maxW = Math.max(30, orig.w + dx); o.w = o.maxW; } else { o.w = Math.max(6, orig.w + dx); o.h = o.type === 'image' || o.type === 'sign' ? Math.max(6, o.w * orig.h / orig.w) : Math.max(6, orig.h + dy); } }
+          if (resize && o.type === 'table') { o.w = Math.max(40, orig.w + dx); o.rowH = Math.max(12, orig.rowH * (orig.h + dy) / Math.max(1, orig.h)); }
+          else if (resize) { if (TEXTY(o)) { o.maxW = Math.max(30, orig.w + dx); o.w = o.maxW; } else { o.w = Math.max(6, orig.w + dx); o.h = o.type === 'image' || o.type === 'sign' ? Math.max(6, o.w * orig.h / orig.w) : Math.max(6, orig.h + dy); } }
           else if (o.x1 != null) { o.x1 = orig.x1 + dx; o.x2 = orig.x2 + dx; o.y1 = orig.y1 + dy; o.y2 = orig.y2 + dy; }
           else if (o.pts) o.pts = orig.pts.map(p => [p[0] + dx, p[1] + dy]);
           else { o.x = orig.x + dx; o.y = orig.y + dy; if (o.x0 != null) { o.x0 = orig.x0 + dx; o.base0 = orig.base0 + dy; } }
@@ -471,16 +533,20 @@
             sn.gx.forEach(x => layer.append(h('div', { class: 'snapg', style: { left: x * S.z + 'px', top: 0, width: '1px', height: '100%' } }))); sn.gy.forEach(y => layer.append(h('div', { class: 'snapg', style: { top: y * S.z + 'px', left: 0, height: '1px', width: '100%' } }))); }
           relayout(o, e); const ne = objEl(o, e); const old = layer.querySelector('[data-oid="' + o.id + '"]'); if (old) old.replaceWith(ne);
         };
-        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!moved && !resize && TEXTY(o) && (S.tool === 'edit' || S.tool === 'text' || wasSel)) { openEditor(e, o); } else refreshLayer(e.id); };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!moved && !resize && o.type === 'table' && wasSel) { const [r, c] = tableCellAt(o, sx, sy); openCell(e, o, r, c); } else if (!moved && !resize && TEXTY(o) && (S.tool === 'edit' || S.tool === 'text' || wasSel)) { openEditor(e, o); } else refreshLayer(e.id); };
         window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
       }
       function startDraw(ev, e, layer) {
-        const t = S.tool, st = S.sty, [sx, sy] = pt(ev, layer); let o;
+        const t = S.tool, st = S.sty, [sx, sy] = pt(ev, layer), pid = ev.pointerId, cx0 = ev.clientX, cy0 = ev.clientY; let o, started = false, aborted = false;
         const mk = { whiteout: () => ({ type: 'whiteout', color: st.wo }), redact: () => ({ type: 'redact' }), highlight: () => ({ type: 'highlight', color: st.hl, opacity: 0.45 }), underline: () => ({ type: 'underline', color: st.stroke, sw: Math.min(st.sw, 3) }), strike: () => ({ type: 'strike', color: st.stroke, sw: Math.min(st.sw, 3) }), rect: () => ({ type: 'rect', stroke: st.stroke, sw: st.sw, fill: st.fill || undefined }), ellipse: () => ({ type: 'ellipse', stroke: st.stroke, sw: st.sw, fill: st.fill || undefined }), link: () => ({ type: 'link' }), line: () => ({ type: 'line', stroke: st.stroke, sw: st.sw }), arrow: () => ({ type: 'arrow', stroke: st.stroke, sw: st.sw }), draw: () => ({ type: 'draw', stroke: st.stroke, sw: st.sw }) }[t]();
         o = Object.assign({ id: uid(), x: sx, y: sy, w: 0, h: 0 }, mk);
         if (t === 'line' || t === 'arrow') Object.assign(o, { x1: sx, y1: sy, x2: sx, y2: sy }); if (t === 'draw') o.pts = [[sx, sy]];
         const ghost = () => { const old = layer.querySelector('[data-oid="' + o.id + '"]'); const ne = objEl(o, e); ne.style.pointerEvents = 'none'; ne.querySelectorAll('.rh,.del').forEach(n => n.remove()); if (old) old.replaceWith(ne); else layer.append(ne); };
+        const stop = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
         const mv = m => {
+          if (ptrs.size > 1) { if (!aborted) { aborted = true; stop(); refreshLayer(e.id); } return; }
+          if (m.pointerId !== pid) return;
+          if (!started) { if (Math.hypot(m.clientX - cx0, m.clientY - cy0) < (m.pointerType === 'touch' ? 8 : 3)) return; started = true; }
           const [px, py] = pt(m, layer);
           if (t === 'line' || t === 'arrow') { o.x2 = px; o.y2 = py; if (m.shiftKey) o.y2 = o.y1; }
           else if (t === 'draw') { const l = o.pts[o.pts.length - 1]; if (Math.hypot(px - l[0], py - l[1]) > 1.2) o.pts.push([px, py]); }
@@ -488,10 +554,10 @@
           else { o.x = Math.min(sx, px); o.y = Math.min(sy, py); o.w = Math.abs(px - sx); o.h = Math.abs(py - sy); }
           ghost();
         };
-        const up = async () => {
-          window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        const up = async u => {
+          stop(); if (aborted || !started || (u && u.type === 'pointercancel')) { refreshLayer(e.id); return; }
           const tiny = (t === 'line' || t === 'arrow') ? Math.hypot(o.x2 - o.x1, o.y2 - o.y1) < 3 : t === 'draw' ? o.pts.length < 2 : (t === 'underline' || t === 'strike') ? o.w < 4 : (o.w < 4 || o.h < 4);
-          if (tiny) { if (t === 'draw' && o.pts.length === 1) { o.pts.push([o.pts[0][0] + 0.1, o.pts[0][1] + 0.1]); } else { refreshLayer(e.id); return; } }
+          if (tiny) { refreshLayer(e.id); return; }
           if (t === 'link') { const v = prompt('Where should this link go?\nType a web address (https://…) or a page number.', 'https://'); if (!v || v === 'https://') { refreshLayer(e.id); return; } if (/^\d+$/.test(v.trim())) o.page = v.trim(); else o.url = /^[a-z]+:/i.test(v.trim()) ? v.trim() : 'https://' + v.trim(); }
           pushUndo(); e.objs.push(o); if (t !== 'draw') { S.sel = { oid: o.id }; } refreshLayer(e.id); renderOpts();
         };
@@ -507,18 +573,20 @@
         // the box hugs the text and stays anchored the way the text is aligned (left / centre / right), like typing straight on the page
         const ax = o.align === 'center' ? o.x0 + boxW / 2 : o.align === 'right' ? o.x0 + boxW : o.x0;
         const fit = () => { ta.style.height = 'auto'; if (fit1 || o.type === 'text') { ta.style.width = '1px'; const w = Math.max(ta.scrollWidth + 6, 24), wp = w / z, left = o.align === 'center' ? ax - wp / 2 : o.align === 'right' ? ax - wp : o.x0; ta.style.width = w + 'px'; ta.style.left = left * z + 'px'; } else { ta.style.width = ww * z + 'px'; ta.style.left = o.x0 * z + 'px'; } ta.style.height = ta.scrollHeight + 'px'; };
-        ta.addEventListener('input', fit);
+        let lt = 0; const live = async () => { if (!editing || editing.ta !== ta || !S.reflow) return; if (!o.fresh && !editing.pushed) { pushUndo(); editing.pushed = true; } o.text = ta.value; relayout(o, e); await reflowAll(); };
+        ta.addEventListener('input', () => { fit(); clearTimeout(lt); lt = setTimeout(live, 160); });
         ta.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.preventDefault(); closeEditor(true); } else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); closeEditor(); } });
-        ta.addEventListener('blur', () => setTimeout(() => { if (editing && editing.ta === ta) closeEditor(); }, 120));
-        pe.layer.append(ta); editing = { e, o, ta }; const old = pe.layer.querySelector('[data-oid="' + o.id + '"]'); if (old) old.querySelectorAll('.ln').forEach(n => n.style.opacity = 0);
+        ta.addEventListener('blur', () => setTimeout(() => { if (editing && editing.ta === ta && document.activeElement !== ta) closeEditor(); }, 160));
+        pe.layer.append(ta); editing = { e, o, ta, orig: o.text, pushed: false }; const old = pe.layer.querySelector('[data-oid="' + o.id + '"]'); if (old) old.querySelectorAll('.ln').forEach(n => n.style.opacity = 0);
         fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); status.textContent = 'Typing in place… tap outside to finish (Ctrl+Enter also finishes).';
       }
       function closeEditor(cancel) {
-        if (!editing) return; const { e, o, ta } = editing; editing = null; const txt = ta.value; ta.remove(); if (!cancel && o.unreadable && !txt.trim()) cancel = true;
+        if (cellEd) closeCell(); if (!editing) return; const { e, o, ta, orig, pushed } = editing; editing = null; const txt = ta.value; ta.remove(); if (!cancel && o.unreadable && !txt.trim()) cancel = true;
+        if (cancel && !o.fresh) { o.text = orig; if (pushed) { S.undo.pop(); syncBtns(); } relayout(o, e); refreshLayer(e.id); renderOpts(); reflowAll(); return; }
         if (cancel) { if (o.fresh) { e.objs = e.objs.filter(x => x !== o); S.undo.pop(); syncBtns(); S.sel = null; } refreshLayer(e.id); renderOpts(); return; }
-        if (txt !== o.text) { if (!o.fresh) pushUndo(); o.text = txt; o.fresh = false; }
+        if (txt !== orig) { if (!o.fresh && !pushed) pushUndo(); o.text = txt; o.fresh = false; } else o.text = orig;
         if (o.type === 'text' && !txt.trim()) { e.objs = e.objs.filter(x => x !== o); S.sel = null; if (o.fresh) { S.undo.pop(); syncBtns(); } }
-        else if (o.fresh && txt === o.text && o.type === 'edit') { e.objs = e.objs.filter(x => x !== o); S.undo.pop(); syncBtns(); S.sel = null; }
+        else if (o.fresh && txt === orig && o.type === 'edit') { e.objs = e.objs.filter(x => x !== o); S.undo.pop(); syncBtns(); S.sel = null; }
         else if (o.type === 'text' && o.fresh) o.fresh = false;
         relayout(o, e); refreshLayer(e.id); renderOpts(); status.textContent = 'Edited. Keep going, or tap ⬇ Download when you are done.'; reflowAll();
       }
@@ -599,7 +667,7 @@
         if (!S.pdf) { ui.toast('Open a PDF first'); return; } closeEditor(); dl.disabled = true; fab.disabled = true; const old = dl.textContent; dl.textContent = 'Saving…'; status.textContent = 'Building your PDF…';
         try {
           await Promise.all(live().flatMap(e => e.objs.filter(TEXTY).map(o => ensureFont(o.fam, o.bold, o.italic))));
-          const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: e.objs.map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
+          const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: expandTables(e.objs).map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
           const out = await Core.exportDoc(S.PL, S.bytes, entries, S.assets, { metrics: S.metrics, textImage, coverImage, ensureFont: (f, b, i) => ensureFont(f, b, i), fontBytes: async (f, b, i) => fontBytes.get(f + '|' + Core.resolveStyle(f, b, i)), removeText: Core.removeTextFactory(S.metrics) });
           const blob = new Blob([out], { type: 'application/pdf' }); ui.download(blob, S.name + '-edited.pdf'); S.dirty = false; const r = out.report || {};
           const parts = []; if (r.removed) parts.push(r.removed + ' text edit' + (r.removed > 1 ? 's' : '') + ' removed the old text from the file'); if (r.covered) parts.push(r.covered + ' edit' + (r.covered > 1 ? 's' : '') + ' covered the old text with a patch (it may still be selectable)'); if (r.imageText) parts.push(r.imageText + ' block' + (r.imageText > 1 ? 's' : '') + ' in Malayalam, Hindi, Arabic or similar script drawn exactly as typed, with a selectable text layer on top');
@@ -619,6 +687,12 @@
       window.addEventListener('keydown', onKey); window.addEventListener('beforeunload', onUnload);
       // pinch / ctrl+wheel zoom
       scroll.addEventListener('wheel', ev => { if (ev.ctrlKey) { ev.preventDefault(); zoom(ev.deltaY < 0 ? 1.1 : 1 / 1.1); } }, { passive: false });
+      // two fingers = pinch-zoom + pan, even while a drawing tool is on (one finger only draws)
+      { const tp = new Map(); let pin = null; const mid = () => { const a = [...tp.values()]; return [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1])]; };
+        scroll.addEventListener('pointerdown', ev => { if (ev.pointerType !== 'touch') return; tp.set(ev.pointerId, [ev.clientX, ev.clientY]); if (tp.size === 2) { const [mx, my, d] = mid(); pin = { d, mx, my, st: scroll.scrollTop, sl: scroll.scrollLeft, k: 1 }; } }, true);
+        window.addEventListener('pointermove', ev => { if (!tp.has(ev.pointerId)) return; tp.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pin && tp.size === 2) { const [mx, my, d] = mid(); pin.k = Math.max(0.3, Math.min(4 / S.z, d / Math.max(1, pin.d))); scroll.scrollTop = pin.st - (my - pin.my); scroll.scrollLeft = pin.sl - (mx - pin.mx); pageEls.forEach(pe => { pe.page.style.transformOrigin = 'center top'; pe.page.style.transform = 'scale(' + pin.k + ')'; }); } });
+        const end = ev => { if (!tp.delete(ev.pointerId)) return; if (pin && tp.size < 2) { const k = pin.k; pin = null; pageEls.forEach(pe => { pe.page.style.transform = ''; }); if (Math.abs(k - 1) > 0.03) zoom(k); } };
+        window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); }
       scroll.addEventListener('dragover', ev => ev.preventDefault()); scroll.addEventListener('drop', ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) openFile(f); });
       showEmpty(); renderOpts(); syncBtns();
       window.__ped = { S, openFile, exportPdf }; // handy for tests
