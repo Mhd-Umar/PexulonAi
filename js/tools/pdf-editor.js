@@ -413,15 +413,24 @@
 
       /* ───────── pointer handling ───────── */
       function pt(ev, layer) { const r = layer.getBoundingClientRect(); return [(ev.clientX - r.left) / S.z, (ev.clientY - r.top) / S.z]; }
+      /* a tap is a quick touch with one finger that hardly moves: scrolling, pinch-zoom and drags never edit anything by accident */
+      const ptrs = new Set(), pdn = ev => ptrs.add(ev.pointerId), pup = ev => ptrs.delete(ev.pointerId);
+      window.addEventListener('pointerdown', pdn, true); window.addEventListener('pointerup', pup, true); window.addEventListener('pointercancel', pup, true);
+      function onTap(ev, fn) {
+        const id = ev.pointerId, sx = ev.clientX, sy = ev.clientY, t0 = Date.now(); let bad = ptrs.size > 1;
+        const mv = m => { if (m.pointerId === id && Math.hypot(m.clientX - sx, m.clientY - sy) > 8) bad = true; }, dn = d => { if (d.pointerId !== id) bad = true; }, sc = () => { bad = true; };
+        const end = u => { if (u.pointerId !== id) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerdown', dn, true); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); scroll.removeEventListener('scroll', sc); if (!bad && u.type === 'pointerup' && ptrs.size <= 1 && Date.now() - t0 < 800) fn(); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerdown', dn, true); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); scroll.addEventListener('scroll', sc, { once: true });
+      }
       function pageDown(ev, e, layer) {
         if (ev.button > 0 || (editing && ev.target.closest('.ped-editor'))) return;
         const tEl = ev.target.closest('.obj'), isBox = ev.target.closest('.tb-box');
         if (editing) closeEditor();
         if (tEl && ev.target.dataset.del) { delObj(tEl.dataset.oid); ev.preventDefault(); return; }
         if (tEl && (S.tool === 'select' || S.tool === 'edit' || S.tool === 'text' || ev.target.dataset.rh || (S.sel && S.sel.oid === tEl.dataset.oid))) { objDown(ev, e, layer, tEl); return; }
-        if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { ev.preventDefault(); liftImage(e, +isBox.dataset.ii); return; }
-        if (S.tool === 'edit' && isBox) { const blk = blocksOf(e)[+isBox.dataset.bi]; if (blk) { ev.preventDefault(); const key = S.gran + ':' + isBox.dataset.bi; pushUndo(); const o = editFromBlock(e, blk, key); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); } return; }
-        if (S.tool === 'text') { ev.preventDefault(); const [x, y] = pt(ev, layer); pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); return; }
+        if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { onTap(ev, () => liftImage(e, +isBox.dataset.ii)); return; }
+        if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
+        if (S.tool === 'text') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } return; }
         if (DRAG.has(S.tool)) { ev.preventDefault(); startDraw(ev, e, layer); return; }
         if (S.tool === 'image' || S.tool === 'sign') { if (S.pending) { ev.preventDefault(); const [x, y] = pt(ev, layer), p = S.pending; S.pending = null; pushUndo(); const w = p.w, hh = p.h; const o = { id: uid(), type: p.type, asset: p.asset, x: Math.max(0, x - w / 2), y: Math.max(0, y - hh / 2), w, h: hh }; e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; syncBtns(); refreshLayer(e.id); renderOpts(); status.textContent = 'Placed. Drag to move, pull the corner to resize.'; } }
@@ -439,8 +448,11 @@
       function objDown(ev, e, layer, el) {
         ev.preventDefault(); ev.stopPropagation(); const f = find(el.dataset.oid); if (!f) return; const o = f.o; own(o, e); const wasSel = S.sel && S.sel.oid === o.id; S.sel = { oid: o.id }; renderOpts();
         layer.querySelectorAll('.obj.sel').forEach(x => x.classList.remove('sel')); el.classList.add('sel');
+        if (ev.pointerType === 'touch' && !wasSel && !ev.target.dataset.rh) { // first touch only selects; it never drags, so pinch / scroll over text cannot move it
+          onTap(ev, () => { if (TEXTY(o) && (S.tool === 'edit' || S.tool === 'text')) openEditor(e, o); }); return; }
         const resize = !!ev.target.dataset.rh, [sx, sy] = pt(ev, layer), orig = JSON.parse(JSON.stringify(o)); let moved = false, undone = false, lastSnap = '';
         const mv = m => {
+          if (ptrs.size > 1) { if (moved) { Object.assign(o, orig); relayout(o, e); } up(); return; }
           const [px, py] = pt(m, layer), dx = px - sx, dy = py - sy; if (!moved && Math.hypot(dx, dy) * S.z < 4) return; moved = true; if (!undone) { undone = true; const keep = JSON.stringify(o); Object.assign(o, orig); pushUndo(); o.fresh = false; Object.assign(o, JSON.parse(keep)); }
           if (resize) { if (TEXTY(o)) { o.maxW = Math.max(30, orig.w + dx); o.w = o.maxW; } else { o.w = Math.max(6, orig.w + dx); o.h = o.type === 'image' || o.type === 'sign' ? Math.max(6, o.w * orig.h / orig.w) : Math.max(6, orig.h + dy); } }
           else if (o.x1 != null) { o.x1 = orig.x1 + dx; o.x2 = orig.x2 + dx; o.y1 = orig.y1 + dy; o.y2 = orig.y2 + dy; }
@@ -484,6 +496,7 @@
         closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; const z = S.z, fit1 = o.type === 'edit' && (o.origLines || 1) === 1 && !o.maxW0, boxW = o.maxW || o.w, ww = o.maxW || Math.max(120, o.w, e.w - o.x0 - 6);
         const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam], fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
         ta.value = o.text;
+        ta.style.setProperty('--ped-ink', o.color || '#111111'); // (a custom property cannot be set through the style object)
         // the box hugs the text and stays anchored the way the text is aligned (left / centre / right), like typing straight on the page
         const ax = o.align === 'center' ? o.x0 + boxW / 2 : o.align === 'right' ? o.x0 + boxW : o.x0;
         const fit = () => { ta.style.height = 'auto'; if (fit1 || o.type === 'text') { ta.style.width = '1px'; const w = Math.max(ta.scrollWidth + 6, 24), wp = w / z, left = o.align === 'center' ? ax - wp / 2 : o.align === 'right' ? ax - wp : o.x0; ta.style.width = w + 'px'; ta.style.left = left * z + 'px'; } else { ta.style.width = ww * z + 'px'; ta.style.left = o.x0 * z + 'px'; } ta.style.height = ta.scrollHeight + 'px'; };
@@ -597,7 +610,7 @@
       scroll.addEventListener('dragover', ev => ev.preventDefault()); scroll.addEventListener('drop', ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) openFile(f); });
       showEmpty(); renderOpts(); syncBtns();
       window.__ped = { S, openFile, exportPdf }; // handy for tests
-      return () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
+      return () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('pointerdown', pdn, true); window.removeEventListener('pointerup', pup, true); window.removeEventListener('pointercancel', pup, true); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
     }
   });
 })();
