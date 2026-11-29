@@ -169,7 +169,7 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 100000);
     try {
-      res = await fetch(window.TN_AI_URL || '/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages: messages.slice(-12).map(m => ({ role: m.role, content: String(m.content || '').slice(-450000) })), maxTokens: Math.min(maxTokens, 8192), temperature, fast }), signal: controller.signal });
+      res = await fetch(window.TN_AI_URL || '/api/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ system, messages: messages.slice(-12).map(m => ({ role: m.role, content: String(m.content || '').slice(-450000), images: m.images })), maxTokens: Math.min(maxTokens, 8192), temperature, fast }), signal: controller.signal });
     } catch (e) {
       if (e && e.name === 'AbortError') throw new Error('AI request took too long. Please try a shorter question or try again shortly.');
       throw new Error('Could not reach the AI service. Check your internet connection.');
@@ -199,7 +199,7 @@
     try {
       response = await fetch('/api/ai-stream', {
         method: 'POST', headers: { 'content-type': 'application/json', 'accept': 'text/event-stream' },
-        body: JSON.stringify({ system, messages: input.slice(-16).map(m => ({ role: m.role, content: String(m.content || '').slice(-450000) })), maxTokens: Math.min(maxTokens, 8192), temperature }),
+        body: JSON.stringify({ system, messages: input.slice(-16).map(m => ({ role: m.role, content: String(m.content || '').slice(-450000), images: m.images })), maxTokens: Math.min(maxTokens, 8192), temperature }),
         signal: controller.signal
       });
       if (!response.ok || !response.body) {
@@ -272,8 +272,16 @@
     return s;
   }
   function askForm() {
-    const inp = h('input', { type: 'text', placeholder: 'Ask anything…', 'aria-label': 'Ask AI', autocomplete: 'off', maxlength: 2000 });
-    return h('form', { class: 'askbox', onsubmit: e => { e.preventDefault(); const v = inp.value.trim(); if (v) TN.store.set('askq', v); location.hash = '#/t/ai-chat'; } }, h('a', { class: 'att', href: '#/t/ai-pdf-chat', title: 'Attach a PDF', 'aria-label': 'Attach a PDF', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/></svg>' }), inp, h('button', { type: 'submit', 'aria-label': 'Ask AI', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' }));
+    let files = []; const bar = h('div', { class: 'att-bar', style: { display: 'none' } });
+    const inp = h('textarea', { rows: 3, placeholder: 'Ask anything, or attach a PDF or picture…', 'aria-label': 'Ask AI', maxlength: 4000, onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } } });
+    const fin = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, style: { display: 'none' }, onchange: e => { files = files.concat([...e.target.files]).slice(0, 5); e.target.value = ''; draw(); } });
+    const draw = () => { bar.replaceChildren(...files.map((f, i) => h('span', { class: 'att' }, (/pdf$/i.test(f.type) ? '📄 ' : '🖼️ ') + f.name.slice(0, 26), h('button', { type: 'button', 'aria-label': 'Remove', onclick: () => { files.splice(i, 1); draw(); } }, '×')))); bar.style.display = files.length ? '' : 'none'; };
+    const go = () => { const v = inp.value.trim(); if (!v && !files.length) { inp.focus(); return; } TN.store.set('askq', v || (files.some(f => /pdf$/i.test(f.type)) ? 'Summarise this document in clear, ordered sections.' : 'Describe this picture and read any text in it.')); TN.pendingFiles = files; location.hash = '#/t/ai-chat'; };
+    const len = TN.store.get('chatlen', 'asked'), lens = h('div', { class: 'lens' }, [['short', 'Short'], ['asked', 'As asked'], ['detailed', 'Detailed']].map(([k, n]) => h('button', { type: 'button', class: 'len' + (len === k ? ' on' : ''), onclick: e => { TN.store.set('chatlen', k); lens.querySelectorAll('.len').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, n)));
+    const svg = d => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    return h('form', { class: 'askbox', onsubmit: e => { e.preventDefault(); go(); } }, bar, inp,
+      h('div', { class: 'ask-row' }, h('button', { type: 'button', class: 'att-btn', onclick: () => fin.click(), html: svg('<path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/>') + ' PDF / picture' }), lens,
+        h('button', { type: 'submit', class: 'ask-go', 'aria-label': 'Ask AI', html: 'Ask ' + svg('<path d="M5 12h14M13 6l6 6-6 6"/>') })), fin);
   }
   function showHome(catId) {
     document.body.classList.remove('editor-mode'); document.title = SITE + ' — free tools that run in your browser';
@@ -294,9 +302,9 @@
         results.append(h('section', { class: 'pdfspot' },
           h('div', {}, h('span', { class: 'eyebrow', style: { background: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'transparent' } }, '📄 Flagship tool'), h('h2', { style: { margin: '10px 0 0' } }, 'Edit the text inside any PDF'),
             h('p', {}, 'Click a line, retype it, and download. The original text is truly removed, with no white patches, and the font is matched automatically from 20+ families.'),
-            h('ul', {}, ['Auto font matching', 'Add text, images, signatures', 'Private: runs on your phone'].map(s => h('li', {}, s))),
+            h('ul', {}, ['Start blank or upload a PDF', 'Auto font matching and exact colours', 'Private: runs on your phone'].map(s => h('li', {}, s))),
             h('a', { class: 'cta', href: '#/t/pdf-editor' }, 'Open PDF Editor →')),
-          h('div', { class: 'mock', 'aria-hidden': 'true' }, h('div', { class: 'bar' }, h('i'), h('i'), h('i')), h('div', { class: 'pg' }, h('b', {}, 'Invoice #1042'), 'Total due: ', h('s', {}, '₹ 4,500'), ' ', h('ins', {}, '₹ 5,250')), h('span', { class: 'pill' }, '⬇ Download PDF'))));
+          h('div', { class: 'caps', 'aria-hidden': 'true' }, [['Aa', 'Edit real text'], ['▦', 'Tables'], ['🖼️', 'Pictures'], ['⬛', 'Redact'], ['🖍️', 'Highlight'], ['🖊️', 'Sign'], ['📑', 'Pages'], ['📝', 'Blank start']].map(([i, t]) => h('span', {}, h('i', {}, i), t)))));
         const pop = ['pdf-merge', 'pdf-split', 'img-compress', 'emi', 'qr', 'password-strength'].map(id => TN.byId[id]).filter(Boolean);
         if (pop.length) results.append(h('div', { class: 'section-h' }, h('h2', {}, '🔥 Popular')), h('div', { class: 'grid' }, pop.map(toolCard)));
         const rec = recents().map(id => TN.byId[id]).filter(Boolean).slice(0, 6), fv = favs().map(id => TN.byId[id]).filter(Boolean);
@@ -319,11 +327,13 @@
           h('div', { class: 'ctas' }, h('a', { class: 'cta1', href: '#/t/ai-chat' }, 'Start AI chat'), h('a', { class: 'cta2', href: '#/t/pdf-editor' }, 'Open PDF Editor')),
           h('div', { class: 'badges' }, h('span', { class: 'badge' }, '🔒 Files never uploaded'), h('span', { class: 'badge' }, '∞ No daily limits'))),
         h('div', { class: 'chatcard' },
-          h('div', { class: 'cc-msgs', 'aria-hidden': 'true' },
-            h('div', { class: 'cc-me' }, 'Summarise my PDF in 2 pages'),
-            h('div', { class: 'cc-ai' }, h('b', {}, '1. Overview'), h('br'), 'Five themes, in the original order.')),
+          h('div', { class: 'cc-t' }, h('b', {}, 'Ask Pexulon AI'), h('span', {}, 'Free · no sign-up')),
           askForm(),
-          h('div', { class: 'asksugg' }, [['Summarize', 'ai-summarize'], ['Translate', 'ai-translate'], ['Chat with PDF', 'ai-pdf-chat'], ['Write email', 'ai-email'], ['Quiz maker', 'ai-quiz']].map(([n, id]) => h('a', { href: '#/t/' + id }, n))))),
+          h('div', { class: 'asksugg' }, [['Summarize a PDF', 'ai-summarize'], ['Chat with PDF', 'ai-pdf-chat'], ['Translate', 'ai-translate'], ['Quiz maker', 'ai-quiz'], ['Write email', 'ai-email']].map(([n, id]) => h('a', { href: '#/t/' + id }, n))))),
+      h('section', { class: 'quick' }, [
+        ['📚', 'Chat with a PDF', 'Any length, cited pages', '#/t/ai-chat'], ['✏️', 'Edit a PDF', 'Real text, colours kept', '#/t/pdf-editor'], ['📝', 'Write a new document', 'Blank page, tables, auto pages', '#/t/pdf-editor'],
+        ['🧾', 'Summarise', 'Ordered, any length', '#/t/ai-summarize'], ['🎯', 'Make a quiz', 'Choose how many', '#/t/ai-quiz'], ['🗂️', 'Merge & compress', 'PDF and images', '#/t/pdf-merge']
+      ].map(([i, t, d, hr]) => h('a', { class: 'qa', href: hr }, h('span', { class: 'qi' }, i), h('b', {}, t), h('span', {}, d)))),
       h('div', { class: 'searchbox' }, h('span', { class: 'mag', 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>' }), search), chips, results));
     draw();
   }
@@ -340,7 +350,7 @@
     if (t.full) { document.body.classList.add('editor-mode'); app().replaceChildren(root); }
     else {
       document.body.classList.remove('editor-mode');
-      app().replaceChildren(h('div', { class: 'wrap' },
+      app().replaceChildren(h('div', { class: 'wrap' + (id === 'ai-chat' ? ' chatwrap' : '') },
         h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' }, h('a', { href: '#/' }, 'All tools'), '›', h('a', { href: '#/c/' + cat.id }, cat.name)),
         h('div', { class: 'thead' }, h('div', { class: 'ticon', style: { '--tint': cat.tint } }, t.icon || cat.icon), h('div', { style: { flex: 1, minWidth: 0 } }, h('h1', {}, t.name), h('p', {}, t.desc)), h('div', { style: { display: 'flex', gap: '8px' } }, favBtn, shareBtn)),
         h('div', { class: 'privacy' }, privacy, t.note ? h('span', { class: 'badge neutral' }, t.note) : null), root,
