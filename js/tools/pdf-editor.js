@@ -313,6 +313,7 @@
         const svg = (inner, vb) => h('div', { html: '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="' + vb + '" style="overflow:visible;position:absolute;left:0;top:0" preserveAspectRatio="none">' + inner + '</svg>' });
         switch (o.type) {
           case 'edit': case 'text': {
+            if (TEXTY(o) && o.tfill) { el.style.background = o.tfill; el.style.outline = 'none'; }
             if (o.type === 'text') el.style.minWidth = '12px';
             const lines = o.flowK != null ? (o.lines || []).slice(0, o.flowK) : (o.lines || []), boxW = o.maxW || Math.max(...lines.map(s => (S.metrics.width(s, o.fam, o.bold, o.italic, o.size) || 0) * (o.hs || 1)), 0);
             lines.forEach((s, i) => { const w = (S.metrics.width(s, o.fam, o.bold, o.italic, o.size) || 0) * (o.hs || 1); let x = o.x0 - o.x; if (o.align === 'center') x += (boxW - w) / 2; else if (o.align === 'right') x += boxW - w;
@@ -368,29 +369,31 @@
         status.textContent = tips[t] || '';
       }
       const curObj = () => { if (!S.sel) return null; const f = find(S.sel.oid); return f ? f.o : null; };
-      const colorIn = (val, fn, title) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#000000', title, oninput: ev => fn(ev.target.value), style: { width: '40px', height: '36px', padding: '2px' } });
+      const colorIn = (val, fn, title) => h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#000000', title, oninput: ev => fn(ev.target.value, true), onchange: ev => fn(ev.target.value, false), style: { width: '40px', height: '36px', padding: '2px' } });
       const numIn = (val, fn, min, max, step) => h('input', { type: 'number', value: val, min, max, step: step || 1, onchange: ev => { const v = parseFloat(ev.target.value); if (v >= min && v <= max) fn(v); } });
       const lbl = t => h('span', { class: 'lbl muted' }, t);
       const tgl = (t, on, fn, title) => h('button', { class: 'tbtn', type: 'button', style: { minWidth: '38px', height: '36px' }, title, 'aria-pressed': String(!!on), onclick: fn }, t);
 
-      function setStyle(k, v) {
-        S.sty[k] = v; const o = curObj(), f = o && find(o.id); const map = { fam: 'fam', size: 'size', bold: 'bold', italic: 'italic', underline: 'underline', color: 'color', align: 'align', stroke: 'stroke', sw: 'sw', fill: 'fill', hl: 'color', wo: 'color' };
-        if (!o) { renderOpts(); return; } const textKeys = ['fam', 'size', 'bold', 'italic', 'underline', 'color', 'align'];
+      function setStyle(k, v, live) {
+        S.sty[k] = v; const o = curObj(), f = o && find(o.id); const map = { fam: 'fam', size: 'size', bold: 'bold', italic: 'italic', underline: 'underline', color: 'color', align: 'align', stroke: 'stroke', sw: 'sw', fill: 'fill', hl: 'color', wo: 'color', tfill: 'tfill' };
+        if (!o) { if (!live) renderOpts(); return; } const textKeys = ['fam', 'size', 'bold', 'italic', 'underline', 'color', 'align', 'tfill'];
         const applies = TEXTY(o) ? textKeys.includes(k) : (k === 'hl' && o.type === 'highlight') || (k === 'wo' && o.type === 'whiteout') || (['stroke', 'sw'].includes(k) && !['whiteout', 'redact', 'highlight', 'image', 'sign', 'link', 'edit', 'text'].includes(o.type)) || (k === 'fill' && ['rect', 'ellipse'].includes(o.type));
-        if (!applies) { renderOpts(); return; }
-        pushUndo(); o.fresh = false;
+        if (!applies) { if (!live) renderOpts(); return; }
+        if (live) { if (!S._cu) { pushUndo(); S._cu = true; } } else if (S._cu) S._cu = false; else pushUndo();
+        o.fresh = false;
         if (k === 'size' && TEXTY(o)) { o.lineH = o.lineH * v / o.size; if (o.type === 'text') o.base0 = o.y + v * 0.95; o.size = v; }
         else if (k === 'align' && TEXTY(o)) { o.align = v; if (v !== 'left' && !o.maxW) o.maxW = o.type === 'edit' ? o.w : Math.max(o.w, 120); }
         else o[map[k]] = v;
         if (k === 'color' && TEXTY(o)) o.colorUser = true;
-        if (k === 'fill' && !v) delete o.fill; relayout(o, f.e); refreshLayer(f.e.id); renderOpts(); if (['fam', 'bold', 'italic'].includes(k)) useFont(o, f.e);
+        if ((k === 'fill' && !v) || (k === 'tfill' && !v)) delete o[map[k]]; relayout(o, f.e); refreshLayer(f.e.id); if (!live) renderOpts(); if (['fam', 'bold', 'italic'].includes(k)) useFont(o, f.e);
       }
       function renderOpts() {
         const st = S.sty, o = curObj(), t = o ? o.type : S.tool, kids = [];
         const textUI = () => kids.push(lbl('Font'), h('select', { class: 'fontsel', onchange: ev => setStyle('fam', ev.target.value) }, fontOptions(o && TEXTY(o) ? o.fam : st.fam)),
           lbl('Size'), numIn(o && TEXTY(o) ? Math.round(o.size * 10) / 10 : st.size, v => setStyle('size', v), 4, 200, 0.5),
           tgl('B', o && TEXTY(o) ? o.bold : st.bold, () => setStyle('bold', !(o && TEXTY(o) ? o.bold : st.bold)), 'Bold'), tgl('I', o && TEXTY(o) ? o.italic : st.italic, () => setStyle('italic', !(o && TEXTY(o) ? o.italic : st.italic)), 'Italic'), tgl('U', o && TEXTY(o) ? o.underline : st.underline, () => setStyle('underline', !(o && TEXTY(o) ? o.underline : st.underline)), 'Underline'),
-          colorIn(o && TEXTY(o) ? o.color : st.color, v => setStyle('color', v), 'Text colour'),
+          colorIn(o && TEXTY(o) ? o.color : st.color, (v, l) => setStyle('color', v, l), 'Text colour'),
+          ...(o && TEXTY(o) ? [lbl('Fill'), colorIn(o.tfill || o.bg || '#ffffff', (v, l) => setStyle('tfill', v, l), 'Background colour behind the text'), h('button', { class: 'tbtn', type: 'button', style: { height: '36px' }, title: 'No background fill', onclick: () => setStyle('tfill', '') }, '∅')] : []),
           ...['left', 'center', 'right'].map(a => tgl({ left: '⇤', center: '↔', right: '⇥' }[a], (o && TEXTY(o) ? o.align : st.align) === a, () => setStyle('align', a), 'Align ' + a)));
         if (TEXTY(o) || (!o && (S.tool === 'edit' || S.tool === 'text'))) {
           textUI();
@@ -418,8 +421,8 @@
       window.addEventListener('pointerdown', pdn, true); window.addEventListener('pointerup', pup, true); window.addEventListener('pointercancel', pup, true);
       function onTap(ev, fn) {
         const id = ev.pointerId, sx = ev.clientX, sy = ev.clientY, t0 = Date.now(); let bad = ptrs.size > 1;
-        const mv = m => { if (m.pointerId === id && Math.hypot(m.clientX - sx, m.clientY - sy) > 8) bad = true; }, dn = d => { if (d.pointerId !== id) bad = true; }, sc = () => { bad = true; };
-        const end = u => { if (u.pointerId !== id) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerdown', dn, true); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); scroll.removeEventListener('scroll', sc); if (!bad && u.type === 'pointerup' && ptrs.size <= 1 && Date.now() - t0 < 800) fn(); };
+        const mv = m => { if (m.pointerId === id && Math.hypot(m.clientX - sx, m.clientY - sy) > 14) bad = true; }, dn = d => { if (d.pointerId !== id) bad = true; }, sc = () => { bad = true; };
+        const end = u => { if (u.pointerId !== id) return; window.removeEventListener('pointermove', mv); window.removeEventListener('pointerdown', dn, true); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); scroll.removeEventListener('scroll', sc); if (!bad && u.type === 'pointerup' && ptrs.size <= 1 && Date.now() - t0 < 2500) fn(); };
         window.addEventListener('pointermove', mv); window.addEventListener('pointerdown', dn, true); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); scroll.addEventListener('scroll', sc, { once: true });
       }
       function pageDown(ev, e, layer) {
@@ -494,7 +497,7 @@
       /* ───────── inline text editor ───────── */
       function openEditor(e, o) {
         closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; const z = S.z, fit1 = o.type === 'edit' && (o.origLines || 1) === 1 && !o.maxW0, boxW = o.maxW || o.w, ww = o.maxW || Math.max(120, o.w, e.w - o.x0 - 6);
-        const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam], fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
+        const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, dir: 'auto', style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam], fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
         ta.value = o.text;
         ta.style.setProperty('--ped-ink', o.color || '#111111'); // (a custom property cannot be set through the style object)
         // the box hugs the text and stays anchored the way the text is aligned (left / centre / right), like typing straight on the page
@@ -579,8 +582,8 @@
       /* ───────── export ───────── */
       async function textImage(lines, st) {
         const sc = 3, c = h('canvas'), pad = 2; c.width = Math.ceil((st.width + pad * 2) * sc); c.height = Math.ceil(((lines.length - 1) * st.lineH + st.size * 1.35 + pad) * sc); const x = c.getContext('2d'); x.scale(sc, sc); x.fillStyle = st.color; x.textBaseline = 'alphabetic';
-        x.font = (st.italic ? 'italic ' : '') + (st.bold ? 'bold ' : '') + st.size + 'px ' + Core.CSSFONT[st.fam];
-        lines.forEach((ln, i) => { const w = x.measureText(ln).width * (st.hs || 1); let px = pad; if (st.align === 'center') px += (st.width - w) / 2; else if (st.align === 'right') px += st.width - w; x.save(); x.translate(px, st.size * 0.95 + i * st.lineH); x.scale(st.hs || 1, 1); x.fillText(ln, 0, 0); x.restore(); });
+        x.font = (st.italic ? 'italic ' : '') + (st.bold ? 'bold ' : '') + st.size + 'px ' + Core.CSSFONT[st.fam] + ', "Noto Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Thai", "Noto Sans Hebrew", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Color Emoji", system-ui, sans-serif';
+        lines.forEach((ln, i) => { const rtl = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(ln.replace(/[^\p{L}]/gu, '').charAt(0)); x.direction = rtl ? 'rtl' : 'ltr'; x.textAlign = 'left'; const w = x.measureText(ln).width * (st.hs || 1); let px = pad; if (st.align === 'center') px += (st.width - w) / 2; else if (st.align === 'right') px += st.width - w; x.save(); x.translate(px, st.size * 0.95 + i * st.lineH); x.scale(st.hs || 1, 1); x.fillText(ln, 0, 0); x.restore(); });
         const blob = await new Promise(r => c.toBlob(r, 'image/png')); return { png: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height, scale: sc };
       }
       async function exportPdf() {
