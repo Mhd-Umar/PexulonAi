@@ -17,8 +17,8 @@ export function validateRequest(request, env, bodyText, maxBytes = 80000) {
 
 export function parseBody(body, maxMessages = 8, maxChars = 12000) {
   const messages = (Array.isArray(body.messages) ? body.messages : []).slice(-maxMessages)
-    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, maxChars) }))
-    .filter(m => m.content);
+    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, maxChars), images: Array.isArray(m.images) ? m.images.slice(0, 4) : undefined }))
+    .filter(m => m.content || (m.images && m.images.length));
   if (!messages.length) return { error: 'Please enter a message first.' };
   return {
     messages,
@@ -40,10 +40,11 @@ function normalizeTurns(messages) {
   const out = [];
   for (const m of messages || []) {
     const role = m.role === 'assistant' ? 'model' : 'user', text = String(m.content ?? '').trim();
-    if (!text) continue;
+    const imgs = role === 'user' && Array.isArray(m.images) ? m.images.filter(i => i && /^image\/(png|jpeg|webp|gif)$/.test(i.mime) && typeof i.data === 'string' && i.data.length < 6000000).slice(0, 4).map(i => ({ inlineData: { mimeType: i.mime, data: i.data } })) : [];
+    if (!text && !imgs.length) continue;
     if (!out.length && role === 'model') continue;
-    if (out.length && out[out.length - 1].role === role) out[out.length - 1].parts[0].text += '\n\n' + text;
-    else out.push({ role, parts: [{ text }] });
+    if (out.length && out[out.length - 1].role === role) { out[out.length - 1].parts[0].text += '\n\n' + text; out[out.length - 1].parts.push(...imgs); }
+    else out.push({ role, parts: [{ text: text || 'Look at the attached image.' }, ...imgs] });
   }
   return out.length ? out : [{ role: 'user', parts: [{ text: '.' }] }];
 }
