@@ -272,8 +272,8 @@
     return s;
   }
   function askForm() {
-    const inp = h('input', { type: 'text', placeholder: 'Ask AI anything…', 'aria-label': 'Ask AI', autocomplete: 'off', maxlength: 2000 });
-    return h('form', { class: 'askbox', onsubmit: e => { e.preventDefault(); const v = inp.value.trim(); if (v) TN.store.set('askq', v); location.hash = '#/t/ai-chat'; } }, inp, h('button', { type: 'submit' }, 'Ask AI ✨'));
+    const inp = h('input', { type: 'text', placeholder: 'Ask anything…', 'aria-label': 'Ask AI', autocomplete: 'off', maxlength: 2000 });
+    return h('form', { class: 'askbox', onsubmit: e => { e.preventDefault(); const v = inp.value.trim(); if (v) TN.store.set('askq', v); location.hash = '#/t/ai-chat'; } }, h('a', { class: 'att', href: '#/t/ai-pdf-chat', title: 'Attach a PDF', 'aria-label': 'Attach a PDF', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/></svg>' }), inp, h('button', { type: 'submit', 'aria-label': 'Ask AI', html: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>' }));
   }
   function showHome(catId) {
     document.body.classList.remove('editor-mode'); document.title = SITE + ' — free tools that run in your browser';
@@ -312,12 +312,18 @@
     const aiMode = TN.ai.mode();
     app().replaceChildren(h('div', { class: 'wrap' },
       h('section', { class: 'hero2' },
-        h('span', { class: 'eyebrow' }, '✨ Free AI + 90 tools'),
-        h('h1', {}, 'Ask AI. Edit PDFs. Get it done.'),
-        h('p', {}, 'Free AI helpers and 90+ everyday tools in one place. No sign-up, and your files stay on your device.'),
-        askForm(),
-        h('div', { class: 'asksugg' }, [['Summarize', 'ai-summarize'], ['Translate', 'ai-translate'], ['Chat with PDF', 'ai-pdf-chat'], ['Write email', 'ai-email'], ['Quiz maker', 'ai-quiz']].map(([n, id]) => h('a', { href: '#/t/' + id }, n))),
-        h('div', { class: 'badges' }, h('span', { class: 'badge' }, '🔒 Files never uploaded'), h('span', { class: 'badge' }, '∞ No daily limits'))),
+        h('div', { class: 'hl' },
+          h('span', { class: 'eyebrow' }, 'Free AI + 90 tools'),
+          h('h1', {}, 'Ask AI. ', h('span', { class: 'gtxt' }, 'Edit PDFs.'), ' Done.'),
+          h('p', {}, 'Chat with any PDF, summarise 300 pages in order, and edit real text with the original colours kept. No sign-up, and your files stay on your device.'),
+          h('div', { class: 'ctas' }, h('a', { class: 'cta1', href: '#/t/ai-chat' }, 'Start AI chat'), h('a', { class: 'cta2', href: '#/t/pdf-editor' }, 'Open PDF Editor')),
+          h('div', { class: 'badges' }, h('span', { class: 'badge' }, '🔒 Files never uploaded'), h('span', { class: 'badge' }, '∞ No daily limits'))),
+        h('div', { class: 'chatcard' },
+          h('div', { class: 'cc-msgs', 'aria-hidden': 'true' },
+            h('div', { class: 'cc-me' }, 'Summarise my PDF in 2 pages'),
+            h('div', { class: 'cc-ai' }, h('b', {}, '1. Overview'), h('br'), 'Five themes, in the original order.')),
+          askForm(),
+          h('div', { class: 'asksugg' }, [['Summarize', 'ai-summarize'], ['Translate', 'ai-translate'], ['Chat with PDF', 'ai-pdf-chat'], ['Write email', 'ai-email'], ['Quiz maker', 'ai-quiz']].map(([n, id]) => h('a', { href: '#/t/' + id }, n))))),
       h('div', { class: 'searchbox' }, h('span', { class: 'mag', 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>' }), search), chips, results));
     draw();
   }
@@ -385,7 +391,12 @@
     const themeBtn = h('button', { class: 'icon-btn', 'aria-label': 'Toggle theme', title: 'Light / dark', onclick: () => { const dark = getComputedStyle(document.documentElement).colorScheme === 'dark'; TN.store.set('theme', dark ? 'light' : 'dark'); applyTheme(); } }, '🌓');
     const install = h('button', { class: 'icon-btn', style: { display: 'none' }, title: 'Install app', onclick: async () => { if (deferredInstall) { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; install.style.display = 'none'; } } }, '⬇ Install');
     window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; install.style.display = ''; });
-    $('#topbar').replaceChildren(h('div', { class: 'wrap' }, h('a', { class: 'brand', href: '#/' }, h('img', { class: 'brand-mark', src: 'icons/icon.svg?v=3', alt: '', width: 32, height: 32 }), SITE), h('span', { class: 'spacer' }), install, h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, '⚙'), themeBtn));
+    $('#topbar').replaceChildren(h('div', { class: 'wrap' }, h('a', { class: 'brand', href: '#/' }, h('img', { class: 'brand-mark', src: 'icons/icon.svg?v=3', alt: '', width: 32, height: 32 }), SITE), h('span', { class: 'spacer' }), h('nav', { class: 'mainnav', 'aria-label': 'Main' }, [['Home', '#/'], ['AI Chat', '#/t/ai-chat'], ['PDF Editor', '#/t/pdf-editor'], ['All tools', '#/']].map(([n, hr]) => h('a', { href: hr, onclick: n === 'All tools' ? () => setTimeout(() => { const b = $('.searchbox'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 60) : null }, n))), install, h('a', { class: 'icon-btn', href: '#/settings', 'aria-label': 'Settings', title: 'Settings' }, '⚙'), themeBtn));
+    const ic = d => '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
+    let bnav = document.getElementById('bnav'); if (!bnav) { bnav = h('nav', { id: 'bnav', 'aria-label': 'Quick navigation' }); document.body.append(bnav); }
+    bnav.replaceChildren(...[['Home', '#/', '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'], ['Chat', '#/t/ai-chat', '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'], ['Editor', '#/t/pdf-editor', '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'], ['Tools', '#/', '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>']].map(([n, hr, d]) => h('a', { href: hr, html: ic(d) + n, onclick: n === 'Tools' ? () => setTimeout(() => { const b = $('.searchbox'); if (b) b.scrollIntoView({ behavior: 'smooth' }); }, 60) : null })));
+    const markNav = () => { const hs = location.hash || '#/'; bnav.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === hs && a.textContent !== 'Tools')); document.querySelectorAll('.mainnav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === hs && a.textContent !== 'All tools')); };
+    window.addEventListener('hashchange', markNav); markNav();
     $('#footer').replaceChildren(h('div', { class: 'wrap' }, h('span', {}, '© ' + new Date().getFullYear() + ' ' + SITE + ' · Free tools, no sign-up'), h('span', {}, h('a', { href: '#/about' }, 'About & privacy'), ' · ', h('a', { href: '#/settings' }, 'Settings'))));
     document.addEventListener('keydown', e => { if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) { const s = $('.searchbox input'); if (s) { e.preventDefault(); s.focus(); } } });
   }

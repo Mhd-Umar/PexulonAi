@@ -110,7 +110,8 @@
     for (const fam of Object.keys(C.FONTS)) for (const b of [0, 1]) for (const i of [0, 1]) M[C.fontKey(fam, b, i)] = await doc.embedFont(PL.StandardFonts[C.stdName(fam, b, i)]);
     const ck = (fam, b, i) => fam + '|' + C.resolveStyle(fam, b, i);
     const isStd = fam => !!(FAM[fam] && FAM[fam].std) || !FAM[fam];
-    const width = (t, fam, b, i, size) => {
+    const width = (t, fam, b, i, size) => { const v = width0(t, fam, b, i, size); return isNaN(v) && C.measureHook ? C.measureHook(t, fam, b, i, size) : v; };
+    const width0 = (t, fam, b, i, size) => {
       if (!isStd(fam)) { const p = custom.get(ck(fam, b, i)); if (!p) return NaN; let w = 0; for (const ch of t) { const g = p.gid(ch.codePointAt(0)); if (!g) return NaN; w += p.adv(g); } return w / p.upem * size; }
       try { return M[C.fontKey(fam, b, i)].widthOfTextAtSize(t, size); } catch (e) { return NaN; }
     };
