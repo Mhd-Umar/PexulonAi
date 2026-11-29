@@ -271,6 +271,10 @@
         // the page colour around the block = the most common colour of the ring just outside it; border lines, neighbouring text or other columns never become a gradient
         const bins = new Map(), put = (d, i) => { const r = d[i], g = d[i + 1], b2 = d[i + 2], key = (r >> 3) << 10 | (g >> 3) << 5 | (b2 >> 3), c2 = bins.get(key); if (c2) { c2.n++; c2.r += r; c2.g += g; c2.b += b2; } else bins.set(key, { n: 1, r, g, b: b2 }); };
         for (const d of [L, R, T, B]) for (let i = 0; i < d.length; i += 4) put(d, i); let best = null; bins.forEach(v => { if (!best || v.n > best.n) best = v; }); const bg = best ? [Math.round(best.r / best.n), Math.round(best.g / best.n), Math.round(best.b / best.n)] : [255, 255, 255];
+        // text on a coloured bar (white text on blue...): the colour that fills most of the block itself IS the background, keep it exactly
+        try { const inner = c.getContext('2d').getImageData(x0, y0, w, hh).data, ib = new Map(); let tot = 0; for (let i = 0; i < inner.length; i += 4) { const key = (inner[i] >> 3) << 10 | (inner[i + 1] >> 3) << 5 | (inner[i + 2] >> 3), v = ib.get(key); tot++; if (v) { v.n++; v.r += inner[i]; v.g += inner[i + 1]; v.b += inner[i + 2]; } else ib.set(key, { n: 1, r: inner[i], g: inner[i + 1], b: inner[i + 2] }); }
+          let top = null; ib.forEach(v => { if (!top || v.n > top.n) top = v; });
+          if (top && top.n / tot >= 0.4) { const fr = Math.round(top.r / top.n), fg = Math.round(top.g / top.n), fb = Math.round(top.b / top.n), im2 = g2.createImageData(w, hh); for (let i = 0; i < im2.data.length; i += 4) { im2.data[i] = fr; im2.data[i + 1] = fg; im2.data[i + 2] = fb; im2.data[i + 3] = 255; } g2.putImageData(im2, 0, 0); return out; } } catch (_) { }
         const side = (d, r) => { // modal colour of the 3-pixel band beside this row, ignored when it is ink rather than background
           let m = null, cnt = 0; const cs = [0, 1, 2].map(j => [d[(r * 3 + j) * 4], d[(r * 3 + j) * 4 + 1], d[(r * 3 + j) * 4 + 2]]); for (const c1 of cs) { const n = cs.filter(c2 => dist(c1, c2) < 24).length; if (n > cnt) { cnt = n; m = c1; } } return dist(m, bg) <= 60 ? m : bg; };
         const image = g2.createImageData(w, hh), px = image.data;
@@ -317,7 +321,7 @@
             if (o.type === 'text') el.style.minWidth = '12px';
             const lines = o.flowK != null ? (o.lines || []).slice(0, o.flowK) : (o.lines || []), boxW = o.maxW || Math.max(...lines.map(s => (S.metrics.width(s, o.fam, o.bold, o.italic, o.size) || 0) * (o.hs || 1)), 0);
             lines.forEach((s, i) => { const w = (S.metrics.width(s, o.fam, o.bold, o.italic, o.size) || 0) * (o.hs || 1); let x = o.x0 - o.x; if (o.align === 'center') x += (boxW - w) / 2; else if (o.align === 'right') x += boxW - w;
-              el.append(h('div', { class: 'ln', style: { left: x * z + 'px', top: (o.base0 + i * o.lineH - o.size * CSS_BASE - o.y) * z + 'px', fontFamily: Core.CSSFONT[o.fam], fontSize: o.size * z + 'px', fontWeight: Core.resolveStyle(o.fam, o.bold, o.italic).includes('b') ? 700 : 400, fontStyle: Core.resolveStyle(o.fam, o.bold, o.italic).includes('i') ? 'italic' : 'normal', color: o.color, textDecoration: o.underline ? 'underline' : 'none', transform: o.hs && o.hs !== 1 ? 'scaleX(' + o.hs + ')' : '', transformOrigin: 'left top', opacity: editing && editing.o === o ? 0 : 1 } }, s)); });
+              el.append(h('div', { class: 'ln', style: { left: x * z + 'px', top: (o.base0 + i * o.lineH - o.size * CSS_BASE - o.y) * z + 'px', fontFamily: Core.CSSFONT[o.fam] + FALLBACK_STACK, fontSize: o.size * z + 'px', fontWeight: Core.resolveStyle(o.fam, o.bold, o.italic).includes('b') ? 700 : 400, fontStyle: Core.resolveStyle(o.fam, o.bold, o.italic).includes('i') ? 'italic' : 'normal', color: o.color, textDecoration: o.underline ? 'underline' : 'none', transform: o.hs && o.hs !== 1 ? 'scaleX(' + o.hs + ')' : '', transformOrigin: 'left top', opacity: editing && editing.o === o ? 0 : 1 } }, s)); });
             break; }
           case 'whiteout': el.style.background = o.color || '#fff'; break;
           case 'redact': el.style.background = '#000'; break;
@@ -432,7 +436,7 @@
         if (tEl && ev.target.dataset.del) { delObj(tEl.dataset.oid); ev.preventDefault(); return; }
         if (tEl && (S.tool === 'select' || S.tool === 'edit' || S.tool === 'text' || ev.target.dataset.rh || (S.sel && S.sel.oid === tEl.dataset.oid))) { objDown(ev, e, layer, tEl); return; }
         if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { onTap(ev, () => liftImage(e, +isBox.dataset.ii)); return; }
-        if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
+        if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); o.unreadable = /[\uE000-\uF8FF\uFFFD]/.test(o.text); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'text') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } return; }
         if (DRAG.has(S.tool)) { ev.preventDefault(); startDraw(ev, e, layer); return; }
@@ -497,8 +501,8 @@
       /* ───────── inline text editor ───────── */
       function openEditor(e, o) {
         closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; const z = S.z, fit1 = o.type === 'edit' && (o.origLines || 1) === 1 && !o.maxW0, boxW = o.maxW || o.w, ww = o.maxW || Math.max(120, o.w, e.w - o.x0 - 6);
-        const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, dir: 'auto', style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam], fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
-        ta.value = o.text;
+        const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, dir: 'auto', style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam] + FALLBACK_STACK, fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
+        ta.value = o.unreadable ? '' : o.text; if (o.unreadable) { ta.placeholder = 'Type the new text here…'; ui.toast('This PDF text uses a font without a text map, so it cannot be read. Type the replacement; the old text is removed.'); }
         ta.style.setProperty('--ped-ink', o.color || '#111111'); // (a custom property cannot be set through the style object)
         // the box hugs the text and stays anchored the way the text is aligned (left / centre / right), like typing straight on the page
         const ax = o.align === 'center' ? o.x0 + boxW / 2 : o.align === 'right' ? o.x0 + boxW : o.x0;
@@ -510,7 +514,7 @@
         fit(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); status.textContent = 'Typing in place… tap outside to finish (Ctrl+Enter also finishes).';
       }
       function closeEditor(cancel) {
-        if (!editing) return; const { e, o, ta } = editing; editing = null; const txt = ta.value; ta.remove();
+        if (!editing) return; const { e, o, ta } = editing; editing = null; const txt = ta.value; ta.remove(); if (!cancel && o.unreadable && !txt.trim()) cancel = true;
         if (cancel) { if (o.fresh) { e.objs = e.objs.filter(x => x !== o); S.undo.pop(); syncBtns(); S.sel = null; } refreshLayer(e.id); renderOpts(); return; }
         if (txt !== o.text) { if (!o.fresh) pushUndo(); o.text = txt; o.fresh = false; }
         if (o.type === 'text' && !txt.trim()) { e.objs = e.objs.filter(x => x !== o); S.sel = null; if (o.fresh) { S.undo.pop(); syncBtns(); } }
@@ -580,9 +584,14 @@
       function addBlank() { pushUndo(); const ref = E(S.order[S.cur] || S.order[0]), id = 'b' + (S.nid++); S.ents.set(id, { id, src: null, w: ref.w, h: ref.h, view: [0, 0, ref.w, ref.h], baseRot: 0, rot: 0, deleted: false, objs: [], text: null }); S.order.splice(S.cur + 1, 0, id); buildPages(); buildSide(); }
 
       /* ───────── export ───────── */
+      const FALLBACK_STACK = ', "Noto Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Thai", "Noto Sans Hebrew", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Color Emoji", system-ui, sans-serif', fontStr = (st) => (st.italic ? 'italic ' : '') + (st.bold ? 'bold ' : '') + st.size + 'px ' + Core.CSSFONT[st.fam] + FALLBACK_STACK, mctx = document.createElement('canvas').getContext('2d');
+      // real width of text the PDF fonts cannot encode (Malayalam, Arabic, Hindi...): measured with the device's own fonts, so wrapping, alignment and the picture are exact
+      Core.measureHook = (t, fam, b, i, size) => { try { mctx.font = fontStr({ italic: i, bold: b, size, fam }); return mctx.measureText(String(t)).width; } catch (_) { return NaN; } };
       async function textImage(lines, st) {
+        try { await document.fonts.load(fontStr(st), lines.join('')); } catch (_) { }
+        { mctx.font = fontStr(st); st = Object.assign({}, st, { width: Math.max(st.width, ...lines.map(l => mctx.measureText(l).width * (st.hs || 1))) }); }
         const sc = 3, c = h('canvas'), pad = 2; c.width = Math.ceil((st.width + pad * 2) * sc); c.height = Math.ceil(((lines.length - 1) * st.lineH + st.size * 1.35 + pad) * sc); const x = c.getContext('2d'); x.scale(sc, sc); x.fillStyle = st.color; x.textBaseline = 'alphabetic';
-        x.font = (st.italic ? 'italic ' : '') + (st.bold ? 'bold ' : '') + st.size + 'px ' + Core.CSSFONT[st.fam] + ', "Noto Sans", "Noto Sans Malayalam", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Thai", "Noto Sans Hebrew", "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Noto Color Emoji", system-ui, sans-serif';
+        x.font = fontStr(st);
         lines.forEach((ln, i) => { const rtl = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(ln.replace(/[^\p{L}]/gu, '').charAt(0)); x.direction = rtl ? 'rtl' : 'ltr'; x.textAlign = 'left'; const w = x.measureText(ln).width * (st.hs || 1); let px = pad; if (st.align === 'center') px += (st.width - w) / 2; else if (st.align === 'right') px += st.width - w; x.save(); x.translate(px, st.size * 0.95 + i * st.lineH); x.scale(st.hs || 1, 1); x.fillText(ln, 0, 0); x.restore(); });
         const blob = await new Promise(r => c.toBlob(r, 'image/png')); return { png: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height, scale: sc };
       }
