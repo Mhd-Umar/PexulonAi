@@ -322,11 +322,11 @@
         h('div', { class: 'hl' },
           h('span', { class: 'eyebrow' }, 'Free AI + 90 tools'),
           h('h1', {}, 'Ask AI. ', h('span', { class: 'gtxt' }, 'Edit PDFs.'), ' Done.'),
-          h('p', {}, 'Chat with any PDF, summarise 300 pages in order, and edit real text with the original colours kept. No sign-up, and your files stay on your device.'),
+          h('p', {}, 'Chat with any PDF, summarise 300 pages in order, and edit real text with the original colours kept. Works without an account; log in to save PDFs and history.'),
           h('div', { class: 'ctas' }, h('a', { class: 'cta1', href: '#/t/ai-chat' }, 'Start AI chat'), h('a', { class: 'cta2', href: '#/t/pdf-editor' }, 'Open PDF Editor')),
-          h('div', { class: 'badges' }, h('span', { class: 'badge' }, '🔒 Files never uploaded'), h('span', { class: 'badge' }, '∞ No daily limits'))),
+          h('div', { class: 'badges' }, h('span', { class: 'badge' }, '🔒 Files stay on your device'), h('span', { class: 'badge' }, '∞ No daily limits')), TN.auth ? TN.auth.strip() : null),
         h('div', { class: 'chatcard' },
-          h('div', { class: 'cc-t' }, h('b', {}, 'Ask Pexulon AI'), h('span', {}, 'Free · no sign-up')),
+          h('div', { class: 'cc-t' }, h('b', {}, 'Ask Pexulon AI'), h('span', {}, 'Free · no sign-up needed')),
           askForm(),
           h('div', { class: 'asksugg' }, [['Summarize a PDF', 'ai-summarize'], ['Chat with PDF', 'ai-pdf-chat'], ['Translate', 'ai-translate'], ['Quiz maker', 'ai-quiz'], ['Write email', 'ai-email']].map(([n, id]) => h('a', { href: '#/t/' + id }, n))))),
       h('section', { class: 'quick' }, [
@@ -355,6 +355,7 @@
         h('div', { class: 'privacy' }, privacy, t.note ? h('span', { class: 'badge neutral' }, t.note) : null), root,
         related(t)));
     }
+    if (TN.hist) TN.hist.begin(t, root);
     try { const r = t.render(root); if (typeof r === 'function') cleanup = r; }
     catch (e) { console.error(e); root.append(ui.panel('Something went wrong', h('p', {}, String(e.message || e)), ui.note('Try reloading the page. If it keeps happening, tell the site owner which tool and what you did.', 'bad'))); }
   }
@@ -377,22 +378,23 @@
       ui.panel('AI tools', ui.note('AI tools are optional. Everything else on this site works without them and never sends your data anywhere. When you use an AI tool, the text you type goes to the AI provider you choose here.'),
         ui.field('Where should AI requests go?', mode), ui.field('API key', key, 'Free keys: Google AI Studio (Gemini) or console.groq.com (Groq). The key is saved only in this browser (localStorage), and sent only to that provider.'), ui.field('Model', model, 'Leave blank to use the default (Gemini: ' + c.gemini + ', Groq: ' + c.groq + ').'),
         ui.btns(ui.btn('Save', save), ui.btn('Test AI', async e => { save(); status.textContent = 'Testing…'; try { const r = await TN.ai.ask({ prompt: 'Reply with exactly: OK', maxTokens: 20 }); status.textContent = '✅ Working: ' + r.slice(0, 60); } catch (er) { status.textContent = '❌ ' + er.message; } }, 'secondary')), status),
-      ui.panel('Your data', h('p', {}, 'Favourites, recent tools and settings are stored only in this browser. No account, no analytics, no cookies set by this site.'), ui.btns(ui.btn('Clear saved data', () => { try { Object.keys(localStorage).filter(k => k.startsWith('tn:')).forEach(k => localStorage.removeItem(k)); } catch (e) {} ui.toast('Cleared'); showSettings(); }, 'danger')))));
+      ui.panel('Your data', h('p', {}, 'Favourites, theme and settings are stored in this browser. If you log in, your saved PDFs, tool history and AI chats are stored in your account on this site\'s server. The only cookie is the login session cookie.'), h('p', { class: 'muted' }, TN.user ? 'You are logged in as ' + TN.user.email + '. Manage your data in My account.' : 'You are not logged in.'), ui.btns(ui.btn('Clear saved data', () => { try { Object.keys(localStorage).filter(k => k.startsWith('tn:')).forEach(k => localStorage.removeItem(k)); } catch (e) {} ui.toast('Cleared'); showSettings(); }, 'danger')))));
   }
 
   function showAbout() {
     document.body.classList.remove('editor-mode'); document.title = 'About — ' + SITE;
     app().replaceChildren(h('div', { class: 'wrap' }, h('nav', { class: 'crumbs' }, h('a', { href: '#/' }, 'All tools'), '›', 'About'), h('div', { class: 'thead' }, h('div', { class: 'ticon' }, 'ℹ️'), h('div', {}, h('h1', {}, 'About Pexulon AI'))),
-      ui.panel('', h('p', {}, 'Pexulon AI is a free toolbox that runs in your browser. PDF, image, text, calculator and developer tools process your files on your own device — nothing is uploaded to a server.'),
+      ui.panel('', h('p', {}, 'Pexulon AI is a free toolbox that runs in your browser. PDF, image, text, calculator and developer tools process your files on your own device. A file is stored on the server only when you log in and press Save in the PDF editor.'),
         h('p', {}, 'AI tools are the one exception: they send the text you type to a free AI provider so it can answer. They are labelled with ✨ and are optional.'),
         h('h3', { style: { marginTop: '14px' } }, 'Open-source parts'),
         h('p', {}, 'PDF editing uses pdf-lib (MIT) and PDF.js (Apache-2.0). ZIP files use JSZip (MIT). Markdown preview uses marked (MIT). The QR code encoder is written from the QR specification and tested against a decoder.'))));
   }
 
   function route() {
+    if (TN.hist) TN.hist.end();
     if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
     const parts = (location.hash.slice(1) || '/').split('/'); const kind = parts[1], arg = decodeURIComponent(parts[2] || '');
-    if (kind === 't') showTool(arg); else if (kind === 'c' && TN.catById[arg]) showHome(arg); else if (kind === 'settings') showSettings(); else if (kind === 'about') showAbout(); else showHome();
+    if (kind === 't') showTool(arg); else if (TN.routes && TN.routes[kind]) TN.routes[kind](arg); else if (kind === 'c' && TN.catById[arg]) showHome(arg); else if (kind === 'settings') showSettings(); else if (kind === 'about') showAbout(); else showHome();
     window.scrollTo(0, 0);
   }
 
@@ -406,12 +408,12 @@
     bnav.replaceChildren(...[['Home', '#/', '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'], ['Chat', '#/t/ai-chat', '<path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'], ['Editor', '#/t/pdf-editor', '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'], ['Tools', '#/', '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>']].map(([n, hr, d]) => h('a', { href: hr, html: ic(d) + n, onclick: n === 'Tools' ? () => setTimeout(() => { const b = $('.searchbox'); if (b) b.scrollIntoView({ behavior: 'smooth' }); }, 60) : null })));
     const markNav = () => { const hs = location.hash || '#/'; bnav.querySelectorAll('a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === hs && a.textContent !== 'Tools')); document.querySelectorAll('.mainnav a').forEach(a => a.classList.toggle('on', a.getAttribute('href') === hs && a.textContent !== 'All tools')); };
     window.addEventListener('hashchange', markNav); markNav();
-    $('#footer').replaceChildren(h('div', { class: 'wrap' }, h('span', {}, '© ' + new Date().getFullYear() + ' ' + SITE + ' · Free tools, no sign-up'), h('span', {}, h('a', { href: '#/about' }, 'About & privacy'), ' · ', h('a', { href: '#/settings' }, 'Settings'))));
+    $('#footer').replaceChildren(h('div', { class: 'wrap' }, h('span', {}, '© ' + new Date().getFullYear() + ' ' + SITE + ' · Free tools'), h('span', {}, h('a', { href: '#/about' }, 'About & privacy'), ' · ', h('a', { href: '#/settings' }, 'Settings'))));
     document.addEventListener('keydown', e => { if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) { const s = $('.searchbox input'); if (s) { e.preventDefault(); s.focus(); } } });
   }
 
   TN.start = function () {
-    chrome(); window.addEventListener('hashchange', route); route();
+    chrome(); if (TN.auth && TN.auth.start) TN.auth.start(); window.addEventListener('hashchange', route); route();
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   };
 })();
