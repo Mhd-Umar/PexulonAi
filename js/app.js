@@ -277,10 +277,9 @@
     const fin = h('input', { type: 'file', accept: 'application/pdf,.pdf,image/*', multiple: true, style: { display: 'none' }, onchange: e => { files = files.concat([...e.target.files]).slice(0, 5); e.target.value = ''; draw(); } });
     const draw = () => { bar.replaceChildren(...files.map((f, i) => h('span', { class: 'att' }, (/pdf$/i.test(f.type) ? '📄 ' : '🖼️ ') + f.name.slice(0, 26), h('button', { type: 'button', 'aria-label': 'Remove', onclick: () => { files.splice(i, 1); draw(); } }, '×')))); bar.style.display = files.length ? '' : 'none'; };
     const go = () => { const v = inp.value.trim(); if (!v && !files.length) { inp.focus(); return; } TN.store.set('askq', v || (files.some(f => /pdf$/i.test(f.type)) ? 'Summarise this document in clear, ordered sections.' : 'Describe this picture and read any text in it.')); TN.pendingFiles = files; location.hash = '#/t/ai-chat'; };
-    const len = TN.store.get('chatlen', 'asked'), lens = h('div', { class: 'lens' }, [['short', 'Short'], ['asked', 'As asked'], ['detailed', 'Detailed']].map(([k, n]) => h('button', { type: 'button', class: 'len' + (len === k ? ' on' : ''), onclick: e => { TN.store.set('chatlen', k); lens.querySelectorAll('.len').forEach(x => x.classList.toggle('on', x === e.currentTarget)); } }, n)));
     const svg = d => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>';
     return h('form', { class: 'askbox', onsubmit: e => { e.preventDefault(); go(); } }, bar, inp,
-      h('div', { class: 'ask-row' }, h('button', { type: 'button', class: 'att-btn', onclick: () => fin.click(), html: svg('<path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/>') + ' PDF / picture' }), lens,
+      h('div', { class: 'ask-row' }, h('button', { type: 'button', class: 'att-btn', onclick: () => fin.click(), html: svg('<path d="M21 12.5l-8.6 8.6a5 5 0 0 1-7-7L14 5.5a3.3 3.3 0 0 1 4.7 4.7L10 19a1.7 1.7 0 0 1-2.4-2.4L15 9"/>') + ' Attach PDF or picture' }),
         h('button', { type: 'submit', class: 'ask-go', 'aria-label': 'Ask AI', html: 'Ask ' + svg('<path d="M5 12h14M13 6l6 6-6 6"/>') })), fin);
   }
   function showHome(catId) {
