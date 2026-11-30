@@ -228,7 +228,7 @@
       async function reflowRun() {
         // 0. forget everything the flow made earlier
         const gone = S.order.filter(id => E(id) && E(id).auto); if (gone.length) { S.order = S.order.filter(id => !gone.includes(id)); }
-        for (const e of live()) { if (!e) continue; e.objs = e.objs.filter(x => !(x.flowed || x.followImg || (x.type === 'edit' && x.followOf && x.text === x.orig))); e.objs.forEach(x => { if (x.type === 'edit' || x.type === 'text') delete x.flowK; }); }
+        for (const e of live()) { if (!e) continue; e.objs = e.objs.filter(x => !(x.flowed || x.followImg || (x.type === 'edit' && x.followOf && x.text === x.orig))); e.objs.forEach(x => { if (x.type === 'edit' || x.type === 'text') delete x.flowK; if (x.sp) delete x.sp; }); }
         const lhOf = x => x.lineH || x.size * 1.2; let carry = [], carryStyle = null, structural = gone.length > 0, lastLimit = null, lastTop = null, lastPi = -1, toast = false;
         S.order.forEach((id, i) => { const e = E(id); if (e && !e.deleted && e.objs.some(x => (x.type === 'edit' && x.origBottom != null) || (x.type === 'text' && x.lines))) lastPi = i; });
         for (let pi = 0; pi < S.order.length; pi++) {
@@ -246,13 +246,19 @@
           const g = new Map(users.map(x => [x, ((x.lines ? x.lines.length : 1) - (x.origLines || 1)) * lhOf(x)])); virt.forEach(v => g.set(v, v.__g));
           const srcs = [...users, ...virt], hits = (top, x0, x1, u) => top >= u.origBottom - 2 && Math.min(x1, u.ox1) - Math.max(x0, u.ox0) > 0.25 * Math.min(x1 - x0, u.ox1 - u.ox0);
           for (const u of users) { let sh = 0; for (const j of srcs) if (j !== u && g.get(j) && hits(u.origTop, u.ox0, u.ox1, j)) sh += g.get(j); const d = sh - (u.shift || 0); if (d) { u.base0 += d; u.shift = sh; relayout(u, e); } }
+          for (const x of e.objs) { // objects the user added (text, pictures, signatures, tables) are pushed down too, exactly like the page's own text
+            if (x.flowed || x.followImg || x.hk != null || !['text', 'image', 'sign', 'table'].includes(x.type)) continue;
+            const isT = x.type === 'text', top0 = (isT ? x.base0 - x.size * 0.95 : x.y) - (x.fs || 0), x0 = isT ? x.x0 : x.x, x1 = x0 + (x.w || 40); let sh = 0;
+            for (const j of srcs) if (g.get(j) && hits(top0, x0, Math.max(x1, x0 + 20), j)) sh += g.get(j);
+            const d = sh - (x.fs || 0); if (d) { if (isT) { x.base0 += d; x.fs = sh; relayout(x, e); } else { x.y += d; x.fs = sh; if (x.type === 'table') relayout(x, e); } }
+          }
           const added = []; body.forEach((b, i) => { if (covered(e, b)) return; let sh = 0; for (const j of srcs) if (g.get(j) && hits(b.top, b.x0, b.x1, j)) sh += g.get(j); if (!sh) return; const f = editFromBlock(e, b, 'fol:' + i); f.followOf = 1; f.fresh = false; f.base0 += sh; f.shift = sh; relayout(f, e); added.push(f); });
           e.objs.push(...added);
           for (const im of e.imgs || []) { if (e.objs.some(o => o.type === 'hideimg' && o.idx === im.k && !o.followImg)) continue; let sh = 0; for (const j of srcs) if (g.get(j) && hits(im.y, im.x, im.x + im.w, j)) sh += g.get(j); if (!sh) continue; const aid = await imgAsset(e, im), io = { id: uid(), type: 'image', asset: aid, x: im.x, y: im.y + sh, w: im.w, h: im.h, followImg: true, hk: im.k }; e.objs.push({ id: uid(), type: 'hideimg', idx: im.k, rect: { x: im.x, y: im.y, w: im.w, h: im.h }, followImg: true }, io); added.push(io); }
           // c. whatever no longer fits at the bottom of the page continues on the next page
-          const gy = x => x.type === 'image' ? x.y : x.base0 - x.size * 0.95, gh = x => x.type === 'image' ? x.h : (x.lines.length - 1) * lhOf(x) + x.size * 1.25, items = [...users, ...added, ...placed, ...texts].filter(x => x.type === 'image' || (x.lines && x.lines.length)).sort((p, q) => gy(p) - gy(q)); let spill = false, lastB = null;
+          const gy = x => x.type === 'image' ? x.y : x.base0 - x.size * 0.95, gh = x => x.type === 'image' ? x.h : (x.lines.length - 1) * lhOf(x) + x.size * 1.25, items = [...users, ...added, ...placed, ...texts, ...e.objs.filter(x => !x.flowed && !x.followImg && x.hk == null && (x.type === 'image' || x.type === 'sign'))].filter(x => x.type === 'image' || (x.lines && x.lines.length)).sort((p, q) => gy(p) - gy(q)); let spill = false, lastB = null;
           for (const x of items) {
-            if (x.type === 'image') { if (spill || gy(x) + gh(x) > limit + 2) { spill = true; carry.push({ kind: 'image', aid: x.asset, w: x.w, h: x.h, x: x.x, gap: lastB == null ? 0 : gy(x) - lastB }); e.objs = e.objs.filter(q => q !== x); } else lastB = gy(x) + gh(x); continue; }
+            if (x.type === 'image') { if (spill || gy(x) + gh(x) > limit + 2) { spill = true; carry.push({ kind: 'image', aid: x.asset, w: x.w, h: x.h, x: x.x, gap: lastB == null ? 0 : gy(x) - lastB }); if (x.followImg || x.flowed || x.hk != null) e.objs = e.objs.filter(q => q !== x); else x.sp = true; /* your own pictures are only hidden here, so Undo and later edits can bring them back */ } else lastB = gy(x) + gh(x); continue; }
             const lh = lhOf(x), n = x.lines.length; let k = n;
             if (spill) k = 0; else if (gy(x) + gh(x) > limit + 2) { k = 0; for (let i = 0; i < n; i++) if (x.base0 + i * lh + x.size * 0.3 <= limit + 2) k = i + 1; spill = true; }
             if (k < n) { x.flowK = k; const rest = x.lines.slice(k).join('\n'); if (rest.trim()) { const gap = lastB == null ? 0 : gy(x) - lastB; carry.push({ text: rest, gap: k === 0 ? gap : 0, proto: { fam: x.fam, bold: x.bold, italic: x.italic, underline: x.underline, size: x.size, color: x.color, align: x.align, hs: x.hs || 1, lineH: x.lineH, x0: x.x0, maxW: x.maxW || 0 } }); } }
@@ -395,6 +401,7 @@
           case 'link': el.style.border = '1.5px dashed #2b7cff'; el.style.background = 'rgba(43,124,255,.12)'; break;
         }
         if (!['line', 'arrow', 'draw', 'underline', 'strike'].includes(o.type)) el.append(h('div', { class: 'rh', 'data-rh': '1' }));
+        el.append(h('div', { class: 'mh', 'data-mh': '1', title: 'Drag to move', 'aria-label': 'Move', html: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>' }));
         el.append(h('div', { class: 'del', 'data-del': '1' }, '×'));
         if (S.sel && S.sel.oid === o.id) el.classList.add('sel');
         return el;
@@ -406,7 +413,7 @@
         e.objs.forEach(o => { if (o.type !== 'hideimg') return; const r = o.rect || (e.imgs || []).find(v => v.k === o.idx); if (!r) return; const pc = patchCanvas(e, { img: true, items: [1], ox0: r.x, ox1: r.x + r.w, origTop: r.y, origBottom: r.y + r.h, x: r.x, y: r.y, w: r.w, h: r.h, origBottom0: 1 }); if (pc) { pc.style.cssText = 'position:absolute;pointer-events:none;left:' + (r.x - 1) * z + 'px;top:' + (r.y - 1) * z + 'px;width:' + (r.w + 2) * z + 'px;height:' + (r.h + 2) * z + 'px'; pe.layer.append(pc); } });
         // every cover patch (old text) sits underneath ALL objects, so a patch never hides text that was moved or pushed into its place
         e.objs.forEach(o => { if (o.type !== 'edit') return; const po = patchRect(o), pc = patchCanvas(e, o), st = 'position:absolute;pointer-events:none;left:' + (po.x - 1) * z + 'px;top:' + (po.y - 1) * z + 'px;width:' + (po.w + 2) * z + 'px;height:' + (po.h + 2) * z + 'px'; if (pc) { pc.style.cssText = st; pe.layer.append(pc); } else if (o.bg) pe.layer.append(h('div', { style: { cssText: st, background: o.bg } })); });
-        e.objs.forEach(o => { if (o.type !== 'hideimg') { const oe = objEl(o, e); if (editing && editing.o === o) oe.querySelectorAll('.ln').forEach(n => n.style.opacity = 0); pe.layer.append(oe); } });
+        e.objs.forEach(o => { if (o.type !== 'hideimg' && !o.sp) { const oe = objEl(o, e); if (editing && editing.o === o) oe.querySelectorAll('.ln').forEach(n => n.style.opacity = 0); pe.layer.append(oe); } });
         if (keepTa) { pe.layer.append(keepTa); if (hadF) { keepTa.focus(); try { keepTa.setSelectionRange(ss, se); } catch (_) { } } }
       }
       const refreshAll = () => live().forEach(e => refreshLayer(e.id));
@@ -496,9 +503,11 @@
         const tEl = ev.target.closest('.obj'), isBox = ev.target.closest('.tb-box');
         if (editing) { if (tEl) closeEditor(); else onTap(ev, () => { if (editing) closeEditor(); }); }
         if (tEl && ev.target.dataset.del) { delObj(tEl.dataset.oid); ev.preventDefault(); return; }
-        if (tEl && (S.tool === 'select' || S.tool === 'edit' || S.tool === 'text' || ev.target.dataset.rh || (S.sel && S.sel.oid === tEl.dataset.oid))) { objDown(ev, e, layer, tEl); return; }
+        if (tEl && (S.tool === 'select' || S.tool === 'edit' || S.tool === 'text' || ev.target.dataset.rh || (S.sel && S.sel.oid === tEl.dataset.oid) || ev.target.dataset.mh)) { objDown(ev, e, layer, tEl); return; }
         if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { onTap(ev, () => liftImage(e, +isBox.dataset.ii)); return; }
-        if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); o.unreadable = /[\uE000-\uF8FF\uFFFD]/.test(o.text); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
+        let bi0 = isBox && isBox.dataset.bi != null ? +isBox.dataset.bi : -1;
+        if (S.tool === 'edit' && bi0 < 0 && !tEl && e.text) { const [x, y] = pt(ev, layer), tol = Math.max(5, 16 / S.z); let bd = 1e9; blocksOf(e).forEach((b, i) => { if (covered(e, b)) return; const dx = Math.max(b.x0 - x, 0, x - b.x1), dy = Math.max(b.top - y, 0, y - b.bottom), d = Math.hypot(dx, dy); if (d <= tol && d < bd) { bd = d; bi0 = i; } }); }
+        if (S.tool === 'edit' && bi0 >= 0) { const bi = bi0; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); o.unreadable = /[\uE000-\uF8FF\uFFFD]/.test(o.text); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'text') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'table') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newTable(e, x, y); e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; setTool('select'); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); status.textContent = 'Table added. Tap a cell to type, drag to move, pull the corner to resize.'; }); return; }
         if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) onTap(ev, () => { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } }); return; }
@@ -516,10 +525,15 @@
         const sx = pick(bx, tx), sy = pick(by, ty); return { dx: sx ? sx.d : 0, dy: sy ? sy.d : 0, gx: sx ? [sx.at] : [], gy: sy ? [sy.at] : [] };
       }
       function objDown(ev, e, layer, el) {
-        ev.preventDefault(); ev.stopPropagation(); const f = find(el.dataset.oid); if (!f) return; const o = f.o; own(o, e); const wasSel = S.sel && S.sel.oid === o.id; S.sel = { oid: o.id }; renderOpts();
+        const f = find(el.dataset.oid); if (!f) return; const o = f.o; const wasSel = !!(S.sel && S.sel.oid === o.id), isMh = !!ev.target.dataset.mh;
+        if (ev.pointerType === 'touch' && !wasSel && !ev.target.dataset.rh && !isMh) { // a finger that only scrolls / pinches never selects or moves anything: a short tap selects (and opens the text box), a long press selects
+          const [tx0, ty0] = pt(ev, layer); let lp = false, lt = setTimeout(() => { if (ptrs.size <= 1) { lp = true; own(o, e); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); if (navigator.vibrate) { try { navigator.vibrate(15); } catch (_) { } } status.textContent = 'Selected. Drag the ✥ handle to move it, or lift and drag.'; } }, 380);
+          const stopLp = () => { clearTimeout(lt); window.removeEventListener('pointerup', stopLp, true); window.removeEventListener('pointercancel', stopLp, true); scroll.removeEventListener('scroll', stopLp); };
+          window.addEventListener('pointerup', stopLp, true); window.addEventListener('pointercancel', stopLp, true); scroll.addEventListener('scroll', stopLp, { once: true });
+          onTap(ev, () => { if (lp) return; own(o, e); S.sel = { oid: o.id }; if (TEXTY(o) && (S.tool === 'edit' || S.tool === 'text')) { refreshLayer(e.id); renderOpts(); openEditor(e, o); } else if (o.type === 'table') { const [r, c] = tableCellAt(o, tx0, ty0); o.cur = [r, c]; refreshLayer(e.id); renderOpts(); } else { refreshLayer(e.id); renderOpts(); } });
+          return; }
+        ev.preventDefault(); ev.stopPropagation(); own(o, e); S.sel = { oid: o.id }; renderOpts();
         layer.querySelectorAll('.obj.sel').forEach(x => x.classList.remove('sel')); el.classList.add('sel');
-        if (ev.pointerType === 'touch' && !wasSel && !ev.target.dataset.rh) { // first touch only selects; it never drags, so pinch / scroll over text cannot move it
-          const [tx0, ty0] = pt(ev, layer); onTap(ev, () => { if (TEXTY(o) && (S.tool === 'edit' || S.tool === 'text')) openEditor(e, o); }); if (o.type === 'table') onTap(ev, () => { const [r, c] = tableCellAt(o, tx0, ty0); o.cur = [r, c]; renderOpts(); }); return; }
         const resize = !!ev.target.dataset.rh, [sx, sy] = pt(ev, layer), orig = JSON.parse(JSON.stringify(o)); let moved = false, undone = false, lastSnap = '';
         const mv = m => {
           if (ptrs.size > 1) { if (moved) { Object.assign(o, orig); relayout(o, e); } up(); return; }
@@ -535,7 +549,7 @@
             sn.gx.forEach(x => layer.append(h('div', { class: 'snapg', style: { left: x * S.z + 'px', top: 0, width: '1px', height: '100%' } }))); sn.gy.forEach(y => layer.append(h('div', { class: 'snapg', style: { top: y * S.z + 'px', left: 0, height: '1px', width: '100%' } }))); }
           relayout(o, e); const ne = objEl(o, e); const old = layer.querySelector('[data-oid="' + o.id + '"]'); if (old) old.replaceWith(ne);
         };
-        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!moved && !resize && o.type === 'table' && wasSel) { const [r, c] = tableCellAt(o, sx, sy); openCell(e, o, r, c); } else if (!moved && !resize && TEXTY(o) && (S.tool === 'edit' || S.tool === 'text' || wasSel)) { openEditor(e, o); } else refreshLayer(e.id); };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); if (!moved && !resize && o.type === 'table' && wasSel) { const [r, c] = tableCellAt(o, sx, sy); openCell(e, o, r, c); } else if (!moved && !resize && !isMh && TEXTY(o) && (S.tool === 'edit' || S.tool === 'text' || wasSel)) { openEditor(e, o); } else refreshLayer(e.id); };
         window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
       }
       function startDraw(ev, e, layer) {
@@ -669,7 +683,7 @@
         if (!S.pdf) { ui.toast('Open a PDF first'); return; } closeEditor(); dl.disabled = true; fab.disabled = true; const old = dl.textContent; dl.textContent = 'Saving…'; status.textContent = 'Building your PDF…';
         try {
           await Promise.all(live().flatMap(e => e.objs.filter(TEXTY).map(o => ensureFont(o.fam, o.bold, o.italic))));
-          const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: expandTables(e.objs).map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
+          const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: expandTables(e.objs.filter(o => !o.sp)).map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
           const out = await Core.exportDoc(S.PL, S.bytes, entries, S.assets, { metrics: S.metrics, textImage, coverImage, ensureFont: (f, b, i) => ensureFont(f, b, i), fontBytes: async (f, b, i) => fontBytes.get(f + '|' + Core.resolveStyle(f, b, i)), removeText: Core.removeTextFactory(S.metrics) });
           const blob = new Blob([out], { type: 'application/pdf' }); ui.download(blob, S.name + '-edited.pdf'); S.dirty = false; const r = out.report || {};
           const parts = []; if (r.removed) parts.push(r.removed + ' text edit' + (r.removed > 1 ? 's' : '') + ' removed the old text from the file'); if (r.covered) parts.push(r.covered + ' edit' + (r.covered > 1 ? 's' : '') + ' covered the old text with a patch (it may still be selectable)'); if (r.imageText) parts.push(r.imageText + ' block' + (r.imageText > 1 ? 's' : '') + ' in Malayalam, Hindi, Arabic or similar script drawn exactly as typed, with a selectable text layer on top');
@@ -693,7 +707,7 @@
       { const tp = new Map(); let pin = null; const mid = () => { const a = [...tp.values()]; return [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2, Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1])]; };
         scroll.addEventListener('pointerdown', ev => { if (ev.pointerType !== 'touch') return; tp.set(ev.pointerId, [ev.clientX, ev.clientY]); if (tp.size === 2) { const [mx, my, d] = mid(); pin = { d, mx, my, st: scroll.scrollTop, sl: scroll.scrollLeft, k: 1 }; } }, true);
         window.addEventListener('pointermove', ev => { if (!tp.has(ev.pointerId)) return; tp.set(ev.pointerId, [ev.clientX, ev.clientY]); if (pin && tp.size === 2) { const [mx, my, d] = mid(); pin.k = Math.max(0.3, Math.min(4 / S.z, d / Math.max(1, pin.d))); scroll.scrollTop = pin.st - (my - pin.my); scroll.scrollLeft = pin.sl - (mx - pin.mx); pageEls.forEach(pe => { pe.page.style.transformOrigin = 'center top'; pe.page.style.transform = 'scale(' + pin.k + ')'; }); } });
-        const end = ev => { if (!tp.delete(ev.pointerId)) return; if (pin && tp.size < 2) { const k = pin.k; pin = null; pageEls.forEach(pe => { pe.page.style.transform = ''; }); if (Math.abs(k - 1) > 0.03) zoom(k); } };
+        const end = ev => { if (!tp.delete(ev.pointerId)) return; if (pin && tp.size < 2) { const k = pin.k; pin = null; pageEls.forEach(pe => { pe.page.style.transform = ''; }); if (Math.abs(k - 1) > 0.08) zoom(k); } };
         window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); }
       scroll.addEventListener('dragover', ev => ev.preventDefault()); scroll.addEventListener('drop', ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) openFile(f); });
       showEmpty(); renderOpts(); syncBtns();
