@@ -182,19 +182,31 @@
     const quick = ['Explain EMI in simple words', 'Write a 5 page essay on renewable energy', 'Explain Ohm\'s law with an example', 'Give me a 7-day study plan', 'Translate this into Malayalam'];
     const intro = h('div', { class: 'chat-intro' }, h('h2', {}, 'How can I help today?'), h('p', {}, 'Ask anything, or attach a PDF or a picture with the paperclip. Answers follow the length you pick.'),
       h('div', { class: 'chips' }, quick.map(q => h('button', { type: 'button', class: 'chip', onclick: () => c.go(q) }, q))));
-    const saveChat = ms => { if (!ms.length) return; const list = TN.store.get('chats', []); if (!cid) cid = 'c' + Date.now(); const rec = { id: cid, t: String(ms[0].content).slice(0, 48), m: ms.map(m => ({ role: m.role, content: String(m.content).slice(0, 20000) })) }; const i = list.findIndex(x => x.id === cid); if (i >= 0) list[i] = rec; else list.unshift(rec); TN.store.set('chats', list.slice(0, 10)); drawSide(); };
+    let srv = [], saveT = null;
+    const newId = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const loadSrv = () => { if (!TN.user) { srv = []; drawSide(); return; } TN.api('GET', 'chats').then(r => { srv = r.chats; drawSide(); }).catch(() => { }); };
+    const saveChat = ms => {
+      if (!ms.length) return; if (!cid) cid = newId(); const id = cid, title = String(ms[0].content).replace(/\s+/g, ' ').slice(0, 60), msgs = ms.map(m => ({ role: m.role, content: String(m.content).slice(0, 20000) }));
+      if (TN.user) { // logged in: the chat is kept in the account
+        clearTimeout(saveT); saveT = setTimeout(() => TN.api('PUT', 'chats/' + encodeURIComponent(id), { title, messages: msgs }).then(() => { const i = srv.findIndex(x => x.id === id); const rec = { id, title: i >= 0 ? srv[i].title : title, updated: Date.now() }; if (i >= 0) srv.splice(i, 1); srv.unshift(rec); drawSide(); }).catch(() => ui.toast('Could not save this chat to your account')), 600); return;
+      }
+      const list = TN.store.get('chats', []), rec = { id, t: title, m: msgs }, i = list.findIndex(x => x.id === id); if (i >= 0) list[i] = rec; else list.unshift(rec); TN.store.set('chats', list.slice(0, 10)); drawSide();
+    };
+    const openSaved = async id => { cid = id; try { const r = await TN.api('GET', 'chats/' + encodeURIComponent(id)); c.load(r.chat.messages); } catch (e) { ui.toast(e.message); } };
     const c = chatView({ system: sys, intro, getContext: q => doc.get(q), getImages: () => { const x = imgs; imgs = []; drawAtt(); return x; }, lead: clip, above: attBar, onTurn: saveChat, noNew: true, placeholder: 'Ask anything…  (Enter to send, Shift+Enter for a new line)' });
     const side = h('aside', { class: 'chat-side' });
     function drawSide() {
-      const chats = TN.store.get('chats', []);
+      const chats = TN.user ? srv.map(x => ({ id: x.id, t: x.title })) : TN.store.get('chats', []);
       side.replaceChildren(h('button', { type: 'button', class: 'newchat', onclick: () => { cid = null; c.reset(); } }, '+ New chat'),
         h('div', { class: 'cs-h' }, 'Answer length'), h('div', { class: 'lens' }, LENS.map(([k, n]) => h('button', { type: 'button', class: 'len' + (len === k ? ' on' : ''), onclick: () => { len = k; TN.store.set('chatlen', k); drawSide(); } }, n))),
         h('div', { class: 'cs-h' }, 'Attach'), h('button', { type: 'button', class: 'cs-attach', onclick: () => fileIn.click() }, '📎 PDF or picture'), h('div', { class: 'cs-note' }, 'A PDF of any length is read fully. Pictures are looked at by the AI.'),
-        chats.length ? h('div', { class: 'cs-h' }, 'Recent') : null, ...chats.map(x => h('button', { type: 'button', class: 'recent' + (x.id === cid ? ' on' : ''), onclick: () => { cid = x.id; c.load(x.m); } }, x.t || 'Chat')));
+        h('div', { class: 'cs-h' }, TN.user ? 'Your chats (saved in your account)' : 'Recent'), ...(!TN.user ? [h('div', { class: 'cs-note' }, h('a', { href: '#', onclick: e => { e.preventDefault(); TN.auth.open('login'); } }, 'Log in'), ' to keep every chat in your account on all devices.')] : []), ...chats.map(x => h('div', { class: 'recent-row' }, h('button', { type: 'button', class: 'recent' + (x.id === cid ? ' on' : ''), onclick: () => { if (TN.user) openSaved(x.id); else { cid = x.id; c.load(x.m); } } }, x.t || 'Chat'), h('button', { type: 'button', class: 'rdel', 'aria-label': 'Delete chat', onclick: async () => { if (!await ui.confirm('Delete this chat?', 'It will be removed' + (TN.user ? ' from your account.' : ' from this browser.'))) return; if (TN.user) { try { await TN.api('DELETE', 'chats/' + encodeURIComponent(x.id)); } catch (e) { ui.toast(e.message); return; } srv = srv.filter(y => y.id !== x.id); } else TN.store.set('chats', TN.store.get('chats', []).filter(y => y.id !== x.id)); if (cid === x.id) { cid = null; c.reset(); } drawSide(); } }, '×'))));
     }
-    drawAtt(); drawSide();
+    drawAtt(); drawSide(); loadSrv(); const off = TN.onUser ? TN.onUser(() => { cid = null; c.reset(); loadSrv(); }) : null;
     root.append(h('div', { class: 'chatpage' }, side, h('div', { class: 'chat-main' }, aiNote(), intro, c.el)), fileIn);
+    if (TN.openChat) { const oc = TN.openChat; TN.openChat = null; if (TN.user) setTimeout(() => openSaved(oc), 0); } TN.newChat = false;
     const pf = TN.pendingFiles; TN.pendingFiles = null; const pre = TN.store.get('askq', ''); if (pre) { TN.store.set('askq', ''); setTimeout(async () => { if (pf && pf.length) await attach(pf); c.go(pre); }, 0); } else if (pf && pf.length) attach(pf);
+    return () => { if (off) off(); clearTimeout(saveT); };
   } });
   simple({ id: 'ai-summarize', icon: '🧾', name: 'AI Summarizer (text or PDF)', desc: 'Short summary, key points or action items from any text or PDF.', tags: 'summary summarise tldr pdf article notes', file: true, inLabel: 'Text or document', ph: 'Paste an article, email, notes…', go: 'Summarize',
     options: [{ key: 'mode', label: 'Output', values: [['bullets', 'Key points'], ['short', 'Short paragraph'], ['actions', 'Action items'], ['eli', 'Explain simply']] }, { key: 'len', label: 'Length', values: [['short', 'Short'], ['medium', 'Medium'], ['long', 'Detailed']] }],

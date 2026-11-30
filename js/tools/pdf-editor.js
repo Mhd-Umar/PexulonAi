@@ -46,7 +46,9 @@
       const zoomLbl = h('span', { class: 'lbl', style: { minWidth: '44px', textAlign: 'center' } }, '100%');
       const dl = h('button', { class: 'btn primary ped-dl', type: 'button', onclick: () => exportPdf() }, '⬇ Download PDF'), fab = h('button', { class: 'ped-fab', type: 'button', hidden: true, onclick: () => exportPdf() }, h('span', {}, '⬇'), 'Download PDF');
       root.firstChild.append(fab);
-      bar.append(dl, tb('📂', 'Open', () => fileIn.click()), tb('📑', 'Pages', () => { side.classList.toggle('on'); }), tb('➕', 'Add page', () => { if (!S.pdf) { ui.toast('Open a PDF or start a blank page first'); return; } addBlank(); const id = S.order[Math.min(S.cur + 1, S.order.length - 1)], pe = pageEls.get(id); if (pe) pe.page.scrollIntoView({ block: 'start' }); }), h('span', { class: 'sep' }),
+      const saveBtn = h('button', { class: 'ped-save', type: 'button', title: 'Save on this device (and update your account copy). Does not download.', onclick: () => saveDoc() }, '💾 Save'), keepBtn = h('button', { class: 'ped-save', type: 'button', title: 'Keep this PDF in your account (max ' + (TN.cfg.quotaMb || 10) + ' MB) to open it on other devices', onclick: () => keepInAccount() }, '☁ Keep in account');
+      const pickDoc = d => (d.local ? openLocal(d.local.id) : openCloud({ id: d.cloud.id, name: d.cloud.name }));
+      bar.append(dl, saveBtn, keepBtn, tb('📚', 'My PDFs', () => TN.docs.picker(pickDoc)), tb('📂', 'Open', () => fileIn.click()), tb('📑', 'Pages', () => { side.classList.toggle('on'); }), tb('➕', 'Add page', () => { if (!S.pdf) { ui.toast('Open a PDF or start a blank page first'); return; } addBlank(); const id = S.order[Math.min(S.cur + 1, S.order.length - 1)], pe = pageEls.get(id); if (pe) pe.page.scrollIntoView({ block: 'start' }); }), h('span', { class: 'sep' }),
         ...TOOLS.map(([id, ic, lb]) => (toolBtns[id] = tb(ic, lb, () => setTool(id), { 'aria-pressed': String(id === S.tool) }))), h('span', { class: 'sep' }),
         undoBtn, redoBtn, tb('🔍', 'Find', () => findDialog()), h('span', { class: 'sep' }), tb('➖', 'Zoom out', () => zoom(1 / 1.2)), zoomLbl, tb('➕', 'Zoom in', () => zoom(1.2)));
 
@@ -57,7 +59,8 @@
           h('p', {}, 'Edit the real text of a PDF, or write a new document from scratch. Your file never leaves this device.'),
           h('div', { class: 'ped-starts' },
             card('📂', 'Upload a PDF', 'Tap any text to change it, move pictures, redact, sign…', () => fileIn.click()),
-            card('📝', 'Start blank', 'A clean A4 page. Type, add tables, pictures and pages.', () => openBlank())),
+            card('📝', 'Start blank', 'A clean A4 page. Type, add tables, pictures and pages.', () => openBlank()),
+            card('📚', 'Open saved PDF', TN.user ? 'Continue editing a PDF you saved earlier.' : 'Log in to open the PDFs you saved.', () => TN.docs.picker(pickDoc))),
           ui.drop({ accept: 'application/pdf,.pdf', label: 'Or drop a PDF here', sub: 'It opens straight away', onFiles: ([f]) => f && openFile(f) }),
           h('ul', { class: 'muted', style: { lineHeight: 1.7 } }, h('li', {}, 'Text flows onto a new page by itself, and you can add pages with ➕ Add page.'), h('li', {}, 'Tables with any rows and columns, images, signature, links, highlight, redact, draw.'), h('li', {}, 'Reorder, rotate, delete pages from the 📑 Pages panel. Find & replace across the whole file.'))));
       }
@@ -73,7 +76,8 @@
         try {
           const bytes = new Uint8Array(await f.arrayBuffer()); S.pdfjs = await TN.libs.pdfjs(); S.PL = await TN.libs.pdfLib(); S.metrics = await Core.makeMetrics(S.PL);
           let pdf; try { pdf = await TN.libs.openPdf(bytes); } catch (e) { if (e && e.name === 'PasswordException') throw new Error('This PDF is password-protected. Remove the password first, then open it here.'); throw e; }
-          Object.assign(S, { name: ui.baseName(f.name), bytes, pdf, ents: new Map(), order: [], undo: [], redo: [], sel: null, cur: 0, dirty: false, assets: {} });
+          Object.assign(S, { name: ui.baseName(f.name), bytes, pdf, ents: new Map(), order: [], undo: [], redo: [], sel: null, cur: 0, dirty: false, assets: {}, cloud: null, localId: null, docName: null });
+          if (!f.blank && !f.fromCloud) { try { TN.hist.log('open', f.name); } catch (_) { } }
           for (let i = 1; i <= pdf.numPages; i++) {
             const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 1 }), id = 'p' + i;
             S.ents.set(id, { id, src: i - 1, w: vp.width, h: vp.height, view: pg.view.slice(), baseRot: pg.rotate % 360, rot: pg.rotate % 360, deleted: false, objs: [], text: null });
@@ -679,18 +683,73 @@
         lines.forEach((ln, i) => { const rtl = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(ln.replace(/[^\p{L}]/gu, '').charAt(0)); x.direction = rtl ? 'rtl' : 'ltr'; x.textAlign = 'left'; const w = x.measureText(ln).width * (st.hs || 1); let px = pad; if (st.align === 'center') px += (st.width - w) / 2; else if (st.align === 'right') px += st.width - w; x.save(); x.translate(px, st.size * 0.95 + i * st.lineH); x.scale(st.hs || 1, 1); x.fillText(ln, 0, 0); x.restore(); });
         const blob = await new Promise(r => c.toBlob(r, 'image/png')); return { png: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height, scale: sc };
       }
+      async function buildOut() {
+        await Promise.all(live().flatMap(e => e.objs.filter(TEXTY).map(o => ensureFont(o.fam, o.bold, o.italic))));
+        const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: expandTables(e.objs.filter(o => !o.sp)).map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
+        return Core.exportDoc(S.PL, S.bytes, entries, S.assets, { metrics: S.metrics, textImage, coverImage, ensureFont: (f, b, i) => ensureFont(f, b, i), fontBytes: async (f, b, i) => fontBytes.get(f + '|' + Core.resolveStyle(f, b, i)), removeText: Core.removeTextFactory(S.metrics) });
+      }
       async function exportPdf() {
         if (!S.pdf) { ui.toast('Open a PDF first'); return; } closeEditor(); dl.disabled = true; fab.disabled = true; const old = dl.textContent; dl.textContent = 'Saving…'; status.textContent = 'Building your PDF…';
         try {
-          await Promise.all(live().flatMap(e => e.objs.filter(TEXTY).map(o => ensureFont(o.fam, o.bold, o.italic))));
-          const entries = live().map(e => ({ src: e.src, w: e.w, h: e.h, view: e.view, rot: e.rot, baseRot: e.baseRot, deleted: false, objs: expandTables(e.objs.filter(o => !o.sp)).map(o => { const c = Object.assign({}, o); if (TEXTY(c)) { c.lines = o.lines; } return c; }) }));
-          const out = await Core.exportDoc(S.PL, S.bytes, entries, S.assets, { metrics: S.metrics, textImage, coverImage, ensureFont: (f, b, i) => ensureFont(f, b, i), fontBytes: async (f, b, i) => fontBytes.get(f + '|' + Core.resolveStyle(f, b, i)), removeText: Core.removeTextFactory(S.metrics) });
-          const blob = new Blob([out], { type: 'application/pdf' }); ui.download(blob, S.name + '-edited.pdf'); S.dirty = false; const r = out.report || {};
+          const out = await buildOut();
+          let kept = null; if (TN.user) { try { kept = await persistLocal(out, S.docName || (S.name + '.pdf')); } catch (e) { console.warn('device copy failed', e); } }
+          const blob = new Blob([out], { type: 'application/pdf' }); if (kept) TN.hist.ref = kept.id; ui.download(blob, S.name + '-edited.pdf'); S.dirty = false; const r = out.report || {};
           const parts = []; if (r.removed) parts.push(r.removed + ' text edit' + (r.removed > 1 ? 's' : '') + ' removed the old text from the file'); if (r.covered) parts.push(r.covered + ' edit' + (r.covered > 1 ? 's' : '') + ' covered the old text with a patch (it may still be selectable)'); if (r.imageText) parts.push(r.imageText + ' block' + (r.imageText > 1 ? 's' : '') + ' in Malayalam, Hindi, Arabic or similar script drawn exactly as typed, with a selectable text layer on top');
-          status.textContent = '✅ Saved ' + ui.fmtBytes(blob.size) + (parts.length ? ' · ' + parts.join(' · ') : '');
+          status.textContent = '✅ Downloaded ' + ui.fmtBytes(blob.size) + (kept ? ' · a copy is also saved in My PDFs on this device' : TN.user ? '' : ' · log in to keep your PDFs under My PDFs') + (parts.length ? ' · ' + parts.join(' · ') : '');
         } catch (err) { console.error(err); ui.toast('Could not save: ' + (err.message || err)); status.textContent = 'Could not save: ' + (err.message || err); }
         finally { dl.disabled = false; fab.disabled = false; dl.textContent = old; }
       }
+      /* Saved PDFs live on this device (IndexedDB). "Keep in account" copies one to the server (small quota). */
+      const quotaB = () => (TN.cfg.quotaMb || 10) * 1048576;
+      async function persistLocal(out, name) { // remember the built PDF on this device
+        const bytes = new Uint8Array(out), id = S.localId || TN.local.newId();
+        const doc = { id, user: TN.user.id, name, pages: live().length, size: bytes.length, updated: Date.now(), cloudId: S.cloud ? S.cloud.id : null, data: bytes };
+        await TN.local.put(doc); S.localId = id; S.docName = name; try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (_) { } return doc;
+      }
+      async function pushCloud(doc) { // upload/replace the account copy
+        const f = await TN.cloud.upload(TN.local.bytes(doc), { name: doc.name, pages: doc.pages, replaces: S.cloud ? S.cloud.id : undefined, onProgress: p => { status.textContent = 'Updating your account copy… ' + Math.round(p * 100) + '%'; } });
+        S.cloud = { id: f.id, name: f.name }; doc.cloudId = f.id; await TN.local.put(doc); return f;
+      }
+      const needLogin = fn => { TN.auth.open('login', { reason: 'Log in to save your PDFs. You can still download without an account.', then: fn }); };
+      async function saveDoc(o = {}) {
+        if (!S.pdf) { ui.toast('Open a PDF or start a blank page first'); return null; }
+        if (!TN.user) { needLogin(() => saveDoc(o)); return null; }
+        let name = S.docName;
+        if (!name) { const n = await ui.askText('Save PDF', S.name, 'Save', 'Choose a name. It is saved on this device and listed under My PDFs.'); if (!n) return null; name = /\.pdf$/i.test(n) ? n : n + '.pdf'; }
+        closeEditor(); saveBtn.disabled = true; const old = saveBtn.textContent; saveBtn.textContent = 'Saving…'; status.textContent = 'Saving…';
+        try {
+          const out = await buildOut(), doc = await persistLocal(out, name); S.dirty = false; let msg = '💾 Saved on this device as “' + name + '” · ' + ui.fmtBytes(doc.size) + '. Find it under My PDFs.';
+          if (S.cloud) { if (doc.size <= quotaB()) { try { await pushCloud(doc); msg += ' Your account copy is updated too.'; } catch (e) { msg += ' (Account copy not updated: ' + e.message + ')'; } } else msg += ' It is now larger than ' + Math.round(quotaB() / 1048576) + ' MB, so the older account copy was not updated.'; }
+          else msg += ' Press ☁ Keep in account to open it on other devices.';
+          status.textContent = msg; ui.toast('Saved'); TN.hist.log('save', name, null, doc.id); return doc;
+        } catch (err) { console.error(err); if (err.status === 401) needLogin(() => saveDoc(o)); ui.toast(err.message || 'Could not save'); status.textContent = 'Could not save: ' + (err.message || err); return null; }
+        finally { saveBtn.disabled = false; saveBtn.textContent = old; }
+      }
+      async function keepInAccount() {
+        if (!S.pdf) { ui.toast('Open a PDF or start a blank page first'); return; }
+        if (!TN.user) { needLogin(() => keepInAccount()); return; }
+        const doc = await saveDoc(); if (!doc) return;
+        if (doc.size > quotaB()) { const m = 'This PDF is ' + ui.fmtBytes(doc.size) + ', larger than the ' + Math.round(quotaB() / 1048576) + ' MB account limit. It stays on this device. Use ⬇ Download PDF to keep a copy elsewhere.'; status.textContent = m; ui.toast('Too large for your account (max ' + Math.round(quotaB() / 1048576) + ' MB)'); return; }
+        keepBtn.disabled = true; try { await pushCloud(doc); status.textContent = '☁ Kept in your account as “' + doc.name + '”. You can open it on any device you log in on.'; ui.toast('Kept in your account'); } catch (e) { ui.toast(e.message || 'Could not keep in account'); status.textContent = 'Could not keep in account: ' + e.message; } finally { keepBtn.disabled = false; }
+      }
+      async function openLocal(id) {
+        if (S.pdf && S.dirty && !confirm('You have unsaved changes in this document. Open the saved PDF anyway?')) return;
+        try {
+          const d = await TN.local.get(id); if (!d) { ui.toast('This PDF is no longer on this device.'); return; } const bytes = TN.local.bytes(d);
+          await openFile({ name: d.name, type: 'application/pdf', fromCloud: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+          if (S.pdf) { S.localId = d.id; S.docName = d.name; S.cloud = d.cloudId ? { id: d.cloudId, name: d.name } : null; status.textContent = '📱 ' + d.name + ' · opened from your saved PDFs · tap any text to edit, then press 💾 Save'; TN.hist.log('open', d.name, null, d.id); }
+        } catch (e) { console.error(e); ui.toast(e.message || 'Could not open that file'); }
+      }
+      async function openCloud(p) { // a PDF that is only in the account (kept from another device)
+        if (S.pdf && S.dirty && !confirm('You have unsaved changes in this document. Open the saved PDF anyway?')) return;
+        status.textContent = 'Opening “' + p.name + '” from your account…';
+        try {
+          const bytes = await TN.cloud.fetch(p.id, x => { status.textContent = 'Opening from your account… ' + Math.round(x * 100) + '%'; });
+          await openFile({ name: p.name, type: 'application/pdf', fromCloud: true, arrayBuffer: async () => bytes.buffer });
+          if (S.pdf) { S.cloud = { id: p.id, name: p.name }; S.docName = p.name; status.textContent = '☁ ' + p.name + ' · opened from your account · edit, then press 💾 Save (it is saved on this device and your account copy is updated)'; TN.hist.log('open', p.name); }
+        } catch (e) { console.error(e); ui.toast(e.message || 'Could not open that file'); status.textContent = 'Could not open from your account.'; }
+      }
+      TN.editorOpenCloud = openCloud; TN.editorOpenLocal = openLocal;
 
       /* ───────── keyboard & lifecycle ───────── */
       const onKey = ev => {
@@ -711,8 +770,10 @@
         window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end); }
       scroll.addEventListener('dragover', ev => ev.preventDefault()); scroll.addEventListener('drop', ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) openFile(f); });
       showEmpty(); renderOpts(); syncBtns();
-      window.__ped = { S, openFile, exportPdf }; // handy for tests
-      return () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('touchend', tend, true); window.removeEventListener('touchcancel', tend, true); window.removeEventListener('pointerdown', pdn, true); window.removeEventListener('pointerup', pup, true); window.removeEventListener('pointercancel', pup, true); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
+      window.__ped = { S, openFile, exportPdf, saveDoc, keepInAccount, openCloud, openLocal };
+      if (TN.pendingCloud) { const pc = TN.pendingCloud; TN.pendingCloud = null; setTimeout(() => openCloud(pc), 0); }
+      if (TN.pendingLocal) { const pl = TN.pendingLocal; TN.pendingLocal = null; setTimeout(() => openLocal(pl), 0); } // handy for tests
+      return () => { alive = false; if (TN.editorOpenCloud === openCloud) { TN.editorOpenCloud = null; TN.editorOpenLocal = null; } window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('touchend', tend, true); window.removeEventListener('touchcancel', tend, true); window.removeEventListener('pointerdown', pdn, true); window.removeEventListener('pointerup', pup, true); window.removeEventListener('pointercancel', pup, true); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
     }
   });
 })();
