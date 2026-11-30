@@ -482,7 +482,8 @@
       /* ───────── pointer handling ───────── */
       function pt(ev, layer) { const r = layer.getBoundingClientRect(); return [(ev.clientX - r.left) / S.z, (ev.clientY - r.top) / S.z]; }
       /* a tap is a quick touch with one finger that hardly moves: scrolling, pinch-zoom and drags never edit anything by accident */
-      const ptrs = new Set(), pdn = ev => ptrs.add(ev.pointerId), pup = ev => ptrs.delete(ev.pointerId);
+      const ptrs = new Set(), pdn = ev => { if (ev.pointerType !== 'mouse' && ev.isPrimary) ptrs.clear(); ptrs.add(ev.pointerId); }, pup = ev => ptrs.delete(ev.pointerId), tend = ev => { if (!ev.touches || !ev.touches.length) ptrs.clear(); };
+      window.addEventListener('touchend', tend, true); window.addEventListener('touchcancel', tend, true);
       window.addEventListener('pointerdown', pdn, true); window.addEventListener('pointerup', pup, true); window.addEventListener('pointercancel', pup, true);
       function onTap(ev, fn) {
         const id = ev.pointerId, sx = ev.clientX, sy = ev.clientY, t0 = Date.now(); let bad = ptrs.size > 1;
@@ -493,14 +494,14 @@
       function pageDown(ev, e, layer) {
         if (ev.button > 0 || (editing && ev.target.closest('.ped-editor'))) return;
         const tEl = ev.target.closest('.obj'), isBox = ev.target.closest('.tb-box');
-        if (editing) closeEditor();
+        if (editing) { if (tEl) closeEditor(); else onTap(ev, () => { if (editing) closeEditor(); }); }
         if (tEl && ev.target.dataset.del) { delObj(tEl.dataset.oid); ev.preventDefault(); return; }
         if (tEl && (S.tool === 'select' || S.tool === 'edit' || S.tool === 'text' || ev.target.dataset.rh || (S.sel && S.sel.oid === tEl.dataset.oid))) { objDown(ev, e, layer, tEl); return; }
         if (isBox && isBox.classList.contains('imgbox') && (S.tool === 'edit' || S.tool === 'select')) { onTap(ev, () => liftImage(e, +isBox.dataset.ii)); return; }
         if (S.tool === 'edit' && isBox) { const bi = +isBox.dataset.bi; onTap(ev, () => { const blk = blocksOf(e)[bi]; if (!blk || covered(e, blk)) return; const key = S.gran + ':' + bi; pushUndo(); const o = editFromBlock(e, blk, key); o.unreadable = /[\uE000-\uF8FF\uFFFD]/.test(o.text); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'text') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newText(e, x, y - S.sty.size * 0.6); e.objs.push(o); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); openEditor(e, o); }); return; }
         if (S.tool === 'table') { const [x, y] = pt(ev, layer); onTap(ev, () => { pushUndo(); const o = newTable(e, x, y); e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; setTool('select'); S.sel = { oid: o.id }; refreshLayer(e.id); renderOpts(); status.textContent = 'Table added. Tap a cell to type, drag to move, pull the corner to resize.'; }); return; }
-        if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } return; }
+        if (S.tool === 'select' || S.tool === 'edit') { if (S.sel) onTap(ev, () => { if (S.sel) { S.sel = null; refreshAll(); renderOpts(); } }); return; }
         if (DRAG.has(S.tool)) { ev.preventDefault(); startDraw(ev, e, layer); return; }
         if (S.tool === 'image' || S.tool === 'sign') { if (S.pending) { ev.preventDefault(); const [x, y] = pt(ev, layer), p = S.pending; S.pending = null; pushUndo(); const w = p.w, hh = p.h; const o = { id: uid(), type: p.type, asset: p.asset, x: Math.max(0, x - w / 2), y: Math.max(0, y - hh / 2), w, h: hh }; e.objs.push(o); S.sel = { oid: o.id }; S.tool = 'select'; syncBtns(); refreshLayer(e.id); renderOpts(); status.textContent = 'Placed. Drag to move, pull the corner to resize.'; } }
       }
@@ -567,7 +568,7 @@
 
       /* ───────── inline text editor ───────── */
       function openEditor(e, o) {
-        closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; const z = S.z, fit1 = o.type === 'edit' && (o.origLines || 1) === 1 && !o.maxW0, boxW = o.maxW || o.w, ww = o.maxW || Math.max(120, o.w, e.w - o.x0 - 6);
+        closeEditor(); const pe = pageEls.get(e.id); if (!pe) return; const z = S.z, fit1 = (o.type === 'edit' && (o.origLines || 1) === 1 && !o.maxW0) || (o.type === 'text' && !o.maxW), boxW = o.maxW || o.w, ww = o.maxW || Math.max(120, o.w, e.w - o.x0 - 6);
         const sty = Core.resolveStyle(o.fam, o.bold, o.italic), ta = h('textarea', { class: 'ped-editor', spellcheck: 'true', wrap: fit1 ? 'off' : 'soft', rows: 1, dir: 'auto', style: { top: (o.base0 - o.size * CSS_BASE) * z + 'px', fontFamily: Core.CSSFONT[o.fam] + FALLBACK_STACK, fontSize: o.size * z + 'px', lineHeight: o.lineH * z + 'px', fontWeight: sty.includes('b') ? 700 : 400, fontStyle: sty.includes('i') ? 'italic' : 'normal', '--ped-ink': o.color || '#111111', textAlign: o.align, resize: 'none', overflow: 'hidden', whiteSpace: fit1 ? 'pre' : 'pre-wrap' } });
         ta.value = o.unreadable ? '' : o.text; if (o.unreadable) { ta.placeholder = 'Type the new text here…'; ui.toast('This PDF text uses a font without a text map, so it cannot be read. Type the replacement; the old text is removed.'); }
         ta.style.setProperty('--ped-ink', o.color || '#111111'); // (a custom property cannot be set through the style object)
@@ -697,7 +698,7 @@
       scroll.addEventListener('dragover', ev => ev.preventDefault()); scroll.addEventListener('drop', ev => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) openFile(f); });
       showEmpty(); renderOpts(); syncBtns();
       window.__ped = { S, openFile, exportPdf }; // handy for tests
-      return () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('pointerdown', pdn, true); window.removeEventListener('pointerup', pup, true); window.removeEventListener('pointercancel', pup, true); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
+      return () => { alive = false; window.removeEventListener('keydown', onKey); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('touchend', tend, true); window.removeEventListener('touchcancel', tend, true); window.removeEventListener('pointerdown', pdn, true); window.removeEventListener('pointerup', pup, true); window.removeEventListener('pointercancel', pup, true); if (io) io.disconnect(); Object.values(S.assets).forEach(a => URL.revokeObjectURL(a.url)); };
     }
   });
 })();
