@@ -598,3 +598,5 @@ textarea.ped-cell { border: 1.5px solid var(--accent) !important; border-radius:
 .chatcard .askbox .att button { width: auto !important; height: auto !important; background: transparent; padding: 0 !important; }
 @media (max-width: 640px) { .composer { bottom: 72px !important; } }
 .chat-intro .chips { flex-wrap: wrap !important; overflow: visible !important; }
+.obj .mh { position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; border-radius: 50%; background: #2b7cff; color: #fff; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); display: none; align-items: center; justify-content: center; cursor: move; touch-action: none; z-index: 3; }
+.obj.sel .mh { display: flex; }
